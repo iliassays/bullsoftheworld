@@ -47,6 +47,7 @@ from bulls.core.models.onboarding import (
     UniverseOnboardingRun,
     UniverseOnboardingStage,
 )
+from bulls.core.models.option import UsOptionContract, UsOptionDailySnapshot
 from bulls.core.models.page_view_event import PageViewEvent
 from bulls.core.models.portfolio import PortfolioHolding, PortfolioSnapshot
 from bulls.core.models.post import Cashtag, Post, PostReaction
@@ -213,6 +214,8 @@ __all__ = [
     "UniverseOnboardingResult",
     "UniverseOnboardingRun",
     "UniverseOnboardingStage",
+    "UsOptionContract",
+    "UsOptionDailySnapshot",
     "User",
     "WatchlistItem",
 ]

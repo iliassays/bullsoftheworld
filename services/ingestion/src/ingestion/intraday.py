@@ -328,7 +328,7 @@ async def _upsert_bars(session, rows: list[dict[str, Any]]) -> None:
             else_="baseline",
         )
         statement = statement.on_conflict_do_update(
-            index_elements=["market", "code", "session_date", "interval_start"],
+            index_elements=["market", "code", "session_date", "interval_minutes", "interval_start"],
             set_={
                 "high": func.greatest(IntradayBar.high, statement.excluded.close),
                 "low": func.least(IntradayBar.low, statement.excluded.close),

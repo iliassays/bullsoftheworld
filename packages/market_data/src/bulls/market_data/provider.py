@@ -58,6 +58,40 @@ class Bar(BaseModel):
     source: str = "unknown"
 
 
+class IntradayBar(BaseModel):
+    """One provider-native, completed intraday candle.
+
+    This type is deliberately separate from the DSE delayed-snapshot projection.  A provider
+    must supply a real OHLC interval and the source timestamp for its opening boundary.
+    """
+
+    market: str
+    code: str
+    session_date: dt.date
+    interval_start: dt.datetime
+    interval_minutes: int
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+    source: str
+
+
+@runtime_checkable
+class IntradayMarketDataProvider(Protocol):
+    market: str
+
+    async def get_intraday_bars(
+        self,
+        code: str,
+        *,
+        period: str,
+        complete_before: dt.datetime,
+        end_at: dt.datetime | None = None,
+    ) -> list[IntradayBar]: ...
+
+
 class MarketSummary(BaseModel):
     """Market-wide EOD aggregate for one trading day — index levels, turnover, breadth.
 
