@@ -70,6 +70,8 @@ class Symbol(Base):
     )
     data_first_date: Mapped[dt.date | None] = mapped_column(Date, default=None)
     data_last_date: Mapped[dt.date | None] = mapped_column(Date, default=None)
+    # Explicit, durable Edge demand. Bulls alone collects its daily and 5-minute bars.
+    edge_tracked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
     @property
     def is_public_research(self) -> bool:

@@ -45,6 +45,7 @@ from bulls.core.models import (
     MarketSummary,
     QuoteSnapshot,
     SecFiling,
+    SecurityMaster,
     Symbol,
     TickerAnalytics,
     TrendingScore,
@@ -60,6 +61,7 @@ from bulls.core.schemas.market import (
     VolumeProfileCapabilityOut,
 )
 from bulls.market_data.calendar import is_trading_day, market_close_on, session_phase, to_market_tz
+from bulls.market_data.providers.us_security_master import classify_instrument, eligibility_reason
 
 _MOOD_TTL = 180  # quote-driven intraday read; stay well inside the 15-minute poll cadence
 _MOOD_QUOTE_BATCH_WINDOW = dt.timedelta(minutes=30)
@@ -680,7 +682,39 @@ async def list_symbols(
     else:
         stmt = stmt.order_by(Symbol.code)
     rows = (await session.execute(stmt)).scalars().all()
-    return [SymbolOut.model_validate(r) for r in rows]
+    items = [SymbolOut.model_validate(r) for r in rows]
+    if tenant.market == "US" and raw_query:
+        # Official listings can precede price onboarding (SHOP was such a case).
+        listing_rows = (await session.scalars(
+            select(SecurityMaster).where(
+                SecurityMaster.market == "US",
+                SecurityMaster.is_active.is_(True),
+                SecurityMaster.symbol.like(f"{_escape_like(raw_query.upper())}%", escape="\\"),
+            ).order_by(SecurityMaster.symbol).limit(limit)
+        )).all()
+        known = {item.code for item in items}
+        for listing in listing_rows:
+            if listing.symbol in known:
+                continue
+            instrument = classify_instrument(
+                listing.security_name, is_etf=listing.is_etf,
+                symbol=listing.symbol, assume_common=listing.source_file == "otherlisted",
+            )
+            eligible, _ = eligibility_reason(
+                instrument, is_test_issue=listing.is_test_issue,
+                financial_status=listing.financial_status,
+            )
+            if eligible:
+                items.append(SymbolOut(
+                    market="US", code=listing.symbol, name_en=listing.security_name,
+                    is_active=True, data_status="reference_only",
+                ))
+        items.sort(key=lambda item: (
+            0 if item.code == raw_query.upper() else
+            1 if item.code.startswith(raw_query.upper()) else 2,
+            item.code,
+        ))
+    return items[:limit]
 
 
 @router.get("/symbols/{code}")

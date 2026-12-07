@@ -3,6 +3,7 @@ import {
   CalendarDays,
   ChartCandlestick,
   ChartNoAxesCombined,
+  Crosshair,
   FileSearch,
   FlaskConical,
   History,
@@ -54,6 +55,9 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { label: "Command", icon: LayoutDashboard, href: "/today" },
       { label: "Portfolio & risk", icon: ChartNoAxesCombined, href: "/portfolio" },
       { label: "Strategy lab", icon: FlaskConical, href: "/hypotheses" },
+      ...(researchDeployment.market === "US"
+        ? [{ label: "Ticker lab", icon: Crosshair, href: "/ticker-lab" }]
+        : []),
       { label: "Research outcomes", icon: History, href: "/memory" },
     ],
   },

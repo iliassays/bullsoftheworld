@@ -667,6 +667,82 @@ export interface DecisionCandidatePath {
   priceBasis: string;
 }
 
+export interface TickerLabBar {
+  timestamp: string;
+  sessionDate: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  rsi14: number | null;
+  volumeRatio: number | null;
+}
+
+export interface TickerLabEvent {
+  id: string;
+  direction: "long" | "short";
+  split: "discovery" | "validation" | "holdout";
+  impulseStartAt: string;
+  impulseEndAt: string;
+  pullbackEndAt: string;
+  confirmationAt: string;
+  entryAt: string;
+  exitAt: string | null;
+  impulsePct: number;
+  impulseAtrMultiple: number;
+  directionalEfficiency: number;
+  impulseVolumeRatio: number | null;
+  pullbackVolumeRatio: number | null;
+  retracementPct: number;
+  rsiImpulse: number | null;
+  rsiEntry: number | null;
+  rsiReset: boolean;
+  entryPrice: number;
+  invalidationPrice: number;
+  targetPrice: number;
+  riskPerShare: number;
+  outcome: "target" | "invalidation" | "time_exit" | "ambiguous" | "unresolved";
+  exitPrice: number | null;
+  returnPct: number | null;
+  returnR: number | null;
+  maximumFavorablePct: number | null;
+  maximumAdversePct: number | null;
+}
+
+export interface TickerLabStudy {
+  tenantId: string;
+  market: "US";
+  workspaceId: string;
+  ticker: string;
+  company: string;
+  generatedAt: string;
+  dataStart: string;
+  dataEnd: string;
+  latestKnownAt: string;
+  sessionCount: number;
+  barCount: number;
+  focusDate: string;
+  chartDates: string[];
+  bars: TickerLabBar[];
+  events: TickerLabEvent[];
+  specification: {
+    version: string;
+    impulseBars: number;
+    minimumImpulsePct: number;
+    minimumImpulseAtr: number;
+    minimumImpulseVolumeRatio: number;
+    retracementRangePct: number[];
+    maximumPullbackBars: number;
+    maximumConfirmationBars: number;
+    outcomeBars: number;
+    targetRMultiple: number;
+  };
+  sourceCounts: Record<string, number>;
+  qualityCounts: Record<string, number>;
+  methodology: string;
+}
+
 export interface LifecycleDispatch {
   accepted: boolean;
   jobId: string;
@@ -929,6 +1005,22 @@ function assertDecisionPathBoundary(
   return path;
 }
 
+function assertTickerLabBoundary(
+  study: TickerLabStudy,
+  workspaceId: string,
+  ticker: string,
+): TickerLabStudy {
+  if (
+    study.workspaceId !== workspaceId ||
+    study.tenantId !== researchDeployment.tenant ||
+    study.market !== "US" ||
+    study.ticker !== ticker
+  ) {
+    throw new ResearchApiError(502, "The API returned ticker research outside this tenant boundary");
+  }
+  return study;
+}
+
 export const researchApi = {
   async restore(): Promise<ResearchUser | null> {
     if (!(await refreshSession())) return null;
@@ -1033,6 +1125,18 @@ export const researchApi = {
       { signal },
     );
     return assertDossierBoundary(dossier, workspaceId, normalizedTicker);
+  },
+  async tickerLab(
+    workspaceId: string,
+    ticker: string,
+    signal?: AbortSignal,
+  ): Promise<TickerLabStudy> {
+    const normalizedTicker = ticker.trim().toUpperCase();
+    const study = await request<TickerLabStudy>(
+      `/institutional-research/workspaces/${encodeURIComponent(workspaceId)}/ticker-lab/${encodeURIComponent(normalizedTicker)}`,
+      { signal },
+    );
+    return assertTickerLabBoundary(study, workspaceId, normalizedTicker);
   },
   async optionChain(
     workspaceId: string,

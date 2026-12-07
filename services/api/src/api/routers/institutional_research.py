@@ -74,9 +74,14 @@ from api.institutional_research.schemas import (
     StartResearchRequest,
     StrategyReadinessBoardOut,
     StrategyReadinessOut,
+    TickerLabOut,
     WorkspaceOut,
 )
 from api.institutional_research.squeeze import load_squeeze_monitor, load_squeeze_path
+from api.institutional_research.ticker_lab import (
+    TickerLabSecurityNotFound,
+    load_ticker_lab,
+)
 from api.institutional_research.universe import apply_research_product_scope
 from api.institutional_research.workflow import (
     execute_backtest,
@@ -831,6 +836,58 @@ async def company_dossier(
         attributes={"knowledge_cutoff_at": dossier.knowledge_cutoff_at.isoformat()},
     )
     return dossier
+
+
+@router.get("/workspaces/{workspace_id}/ticker-lab/{code}")
+async def ticker_lab(
+    workspace_id: uuid.UUID,
+    code: str,
+    request: Request,
+    tenant: CurrentTenant,
+    user: CurrentUser,
+    session: DbSession,
+) -> TickerLabOut:
+    """Return a causal, event-level impulse/pullback study for one US security."""
+
+    _require_research_access(tenant)
+    if tenant.market != "US":
+        raise HTTPException(status_code=404, detail="Ticker lab is not available for this market")
+    await bind_research_tenant_context(
+        session, tenant_id=tenant.name, market=tenant.market, user_id=user.id
+    )
+    authorized = await _authorized_workspace(
+        session=session,
+        workspace_id=workspace_id,
+        tenant=tenant,
+        user=user,
+        permission=ResearchPermission.VIEW_WORKSPACE,
+    )
+    try:
+        result = await load_ticker_lab(
+            session,
+            tenant_id=tenant.name,
+            market=tenant.market,
+            workspace_id=workspace_id,
+            code=code,
+        )
+    except TickerLabSecurityNotFound:
+        raise HTTPException(
+            status_code=404,
+            detail="Security has no canonical 5-minute research history",
+        ) from None
+    record_research_audit_event(
+        session,
+        workspace=authorized.workspace,
+        actor_user_id=user.id,
+        event_type="ticker_lab_viewed",
+        resource_type="security",
+        resource_id=f"US:{result.ticker}",
+        request_id=getattr(request.state, "request_id", None),
+        attributes={
+            "specification_version": result.specification.version,
+        },
+    )
+    return result
 
 
 @router.get("/workspaces/{workspace_id}/companies/{code}/options-chain")

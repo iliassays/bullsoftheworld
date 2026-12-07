@@ -2,6 +2,10 @@
 
 Read `CLAUDE.md` for the platform contracts before changing this repository.
 
+Before changing any public portal, Atlas, admin, or shared visual component, read `DESIGN.md`. It is
+the Google DESIGN.md-format visual contract for tokens, financial color semantics, responsive
+layout, bilingual typography, evidence storytelling, and accessibility.
+
 Before changing Atlas strategies, paper portfolios, backtests, execution assumptions, promotion
 gates, or strategy-facing UI, also read `docs/research/atlas-investment-mandate.md`. That mandate is
 normative. In particular:

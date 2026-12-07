@@ -146,6 +146,7 @@ def classify_instrument(
             "ordinary share",
             "ordinary shares",
             "capital stock",
+            "subordinate voting shares",
         )
     ):
         return "common_stock"

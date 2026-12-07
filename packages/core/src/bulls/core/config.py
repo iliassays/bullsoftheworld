@@ -36,6 +36,22 @@ class Settings(BaseSettings):
     us_eod_min_coverage: float = Field(default=0.90, gt=0, le=1)
     us_universe_promotion_enabled: bool = False
     us_market_data_authorization_id: str = ""
+    us_intraday_enabled: bool = False
+    us_intraday_base_url: str = ""
+    us_intraday_verify_tls: bool = True
+    us_intraday_timeout_s: float = Field(default=20.0, ge=3, le=60)
+    us_intraday_min_request_interval_s: float = Field(default=2.1, ge=0.2, le=10)
+    us_intraday_1m_enabled: bool = False
+    us_intraday_1m_symbols: str = ""
+    us_intraday_1m_base_url: str = ""
+    us_intraday_5m_mode: str = "ibkr"
+    us_intraday_1m_gap_repair_enabled: bool = False
+    us_intraday_symbols: str = (
+        "SPY,QQQ,IWM,DIA,SMH,XLK,XLF,XLE,TLT,GLD,"
+        "AAPL,MSFT,NVDA,AMZN,GOOG,META,TSLA,AMD,INTC,AVGO,MU,ARM,QCOM,TSM,ASML,"
+        "JPM,BAC,C,GS,WMT,COST,HD,DIS,NFLX,UBER,BA,CAT,XOM,CVX,"
+        "COIN,IREN,GME,PLTR,MSTR,MARA,RIOT,SOFI,HOOD,RIVN,VST"
+    )
     us_options_phase_a_enabled: bool = False
     us_options_inbox_dir: str = "/tmp/bulls-us-options-inbox"
     us_options_min_identity_coverage: float = Field(default=0.95, gt=0, le=1)
@@ -151,15 +167,19 @@ class Settings(BaseSettings):
             and self.us_options_phase_a_enabled
             and self.research_object_store_backend != "s3"
         ):
+            raise ValueError("production US options ingestion requires immutable S3 object storage")
+        if self.us_intraday_enabled and not self.us_intraday_base_url.strip():
             raise ValueError(
-                "production US options ingestion requires immutable S3 object storage"
+                "US_INTRADAY_BASE_URL is required when US intraday ingestion is enabled"
             )
-        if (
-            self.research_object_store_backend == "s3"
-            and not self.research_object_store_s3_bucket
-        ):
+        if self.research_object_store_backend == "s3" and not self.research_object_store_s3_bucket:
             raise ValueError("RESEARCH_OBJECT_STORE_S3_BUCKET is required for the S3 backend")
         return self
+
+    @property
+    def us_intraday_symbol_list(self) -> list[str]:
+        symbols = [item.strip().upper() for item in self.us_intraday_symbols.split(",")]
+        return list(dict.fromkeys(item for item in symbols if item))
 
     @property
     def email_enabled(self) -> bool:

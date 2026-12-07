@@ -57,6 +57,24 @@ def test_abbreviated_and_trust_preferred_names_are_not_common_stock() -> None:
     )
 
 
+def test_subordinate_voting_shares_are_common_equity() -> None:
+    assert (
+        classify_instrument(
+            "Shopify Inc. - Class A Subordinate Voting Shares",
+            is_etf=False,
+            symbol="SHOP",
+        )
+        == "common_stock"
+    )
+    assert (
+        classify_instrument(
+            "Example Inc. Preferred Subordinate Voting Shares",
+            is_etf=False,
+        )
+        == "preferred_stock"
+    )
+
+
 NASDAQ_LISTED = """Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares
 AAPL|Apple Inc. - Common Stock|Q|N|N|40|N|N
 GOOG|Alphabet Inc. - Class C Capital Stock|Q|N|N|100|N|N

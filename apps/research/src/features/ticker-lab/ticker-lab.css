@@ -1,0 +1,140 @@
+@layer features {
+  .ticker-lab-page { max-width: 1760px; }
+
+  .ticker-lab-search {
+    display: grid;
+    width: min(420px, 42vw);
+    align-items: center;
+    grid-template-columns: 18px minmax(90px, 1fr) auto;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    padding: 5px;
+  }
+  .ticker-lab-search > svg { margin-left: 6px; color: var(--text-faint); }
+  .ticker-lab-search input {
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: 700 13px/1 var(--font-mono);
+    outline: none;
+    text-transform: uppercase;
+  }
+  .ticker-lab-summary { margin-bottom: 14px; }
+  .ticker-lab-summary > header { justify-content: flex-start; }
+  .ticker-lab-summary > header .ds-status { margin-left: auto; }
+  .ticker-lab-spec, .ticker-event-inspector {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .ticker-lab-spec > span, .ticker-event-inspector > span {
+    display: flex;
+    min-height: 58px;
+    justify-content: center;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    padding: 9px 12px;
+  }
+  .ticker-lab-spec > span:last-child, .ticker-event-inspector > span:last-child { border-right: 0; }
+  .ticker-lab-spec small, .ticker-event-inspector small {
+    color: var(--text-faint);
+    font-size: 8px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .ticker-lab-spec strong, .ticker-event-inspector strong {
+    margin-top: 4px;
+    color: var(--text);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ticker-lab-layout {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 14px;
+  }
+  .ticker-lab-workbench { min-width: 0; }
+  .ticker-lab-workbench > header .ds-status { flex: 0 0 auto; }
+  .ticker-chart { position: relative; min-width: 0; background: var(--surface); }
+  .ticker-chart__readout {
+    display: flex;
+    min-height: 34px;
+    align-items: center;
+    gap: 14px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 7px 12px;
+    font: 9px/1.2 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .ticker-chart__readout strong { color: var(--text); }
+  .ticker-chart__price { width: 100%; height: 500px; }
+  .ticker-chart__rsi-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 5px 12px 0;
+    font-size: 9px;
+  }
+  .ticker-chart__rsi { width: 100%; height: 130px; }
+  .ticker-event-inspector { border-top: 1px solid var(--border); background: var(--surface-subtle); }
+  .ticker-event-ledger {
+    position: sticky;
+    top: calc(var(--topbar-height) + 16px);
+    max-height: calc(100vh - var(--topbar-height) - 34px);
+  }
+  .ticker-event-ledger > header { justify-content: flex-start; }
+  .ticker-event-ledger__notice {
+    border-bottom: 1px solid var(--border);
+    color: var(--text-faint);
+    padding: 9px 11px;
+    font-size: 9px;
+    line-height: 1.4;
+  }
+  .ticker-event-ledger__list { max-height: calc(100vh - 210px); overflow-y: auto; }
+  .ticker-event-ledger__list > p { color: var(--text-muted); padding: 18px; text-align: center; }
+  .ticker-event-row {
+    display: flex;
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
+    gap: 5px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    padding: 10px 11px;
+    font: inherit;
+    font-size: 9px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ticker-event-row:hover { background: var(--surface-subtle); }
+  .ticker-event-row--active { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
+  .ticker-event-row__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ticker-event-row strong { color: var(--text); font-size: 10px; }
+  .ticker-event-row b { text-transform: uppercase; }
+  .ticker-event-row small { color: var(--text-faint); font-size: 8px; }
+  .ticker-lab-methodology {
+    margin: 12px 2px 0;
+    color: var(--text-faint);
+    font-size: 9px;
+    line-height: 1.5;
+  }
+
+  @media (max-width: 1100px) {
+    .ticker-lab-layout { grid-template-columns: minmax(0, 1fr); }
+    .ticker-event-ledger { position: static; max-height: none; }
+    .ticker-event-ledger__list { max-height: 420px; }
+  }
+}
