@@ -68,6 +68,9 @@ GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=8" \
   -c core.sshCommand="ssh -i ~/.ssh/github_iliassays -p 443 -o HostName=ssh.github.com -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
   push origin HEAD:main
 
+# Nothing ships unless the whole tree is committed and HEAD is now in origin/main.
+scripts/deploy_guard.sh   # rule: ship only code that is committed AND merged into origin/main
+
 echo "→ building frontend (VITE_API_BASE=$API_URL)"
 (
   cd apps/web

@@ -151,6 +151,7 @@ uv run granian --interface asgi api.main:app --host 0.0.0.0 --port 8000   # run 
   10:00. This worker sets `retry_jobs=False` + `run_at_startup=False`, so a job killed mid-flight is
   **not** retried and **not** re-run by the restart — it is lost until its next daily slot. Read the
   real duration from `details->>'duration_seconds'` on the `sec_edgar` `regulatory_data_state` row.
+- **Deploy only from `main`.** Every `deploy*.sh` runs `scripts/deploy_guard.sh`: the tree must be clean and HEAD in `origin/main` (`deploy.sh` pushes HEAD to main first, then checks). Manual uploads run the guard first. No exceptions.
 - **⚠️ Do NOT deploy during 03:15–09:45 or 12:55–14:00 UTC.** `./deploy.sh` now refuses inside those
   windows (`ALLOW_RISKY_DEPLOY=1` overrides). The first window covers the DSE session plus the US SEC
   crons; the second covers the DSE EOD chain. Restart churn can hang the worker's cron loop and

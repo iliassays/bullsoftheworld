@@ -7,6 +7,7 @@
 # bullsofdhaka.com. Built against the prod API (shares api.bullsofdhaka.com).
 set -euo pipefail
 cd "$(dirname "$0")"
+scripts/deploy_guard.sh   # rule: ship only code that is committed AND merged into origin/main
 
 : "${COCKPIT_S3_BUCKET:?set COCKPIT_S3_BUCKET (the cockpit S3 bucket name)}"
 : "${COCKPIT_CLOUDFRONT_ID:?set COCKPIT_CLOUDFRONT_ID (the cockpit CloudFront distribution id)}"

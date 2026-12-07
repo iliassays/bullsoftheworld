@@ -19,6 +19,7 @@
 #   WEB_SITEMAP_RESOLVE_IP Override DNS only for build-time API reads (TLS still verifies hostname)
 set -euo pipefail
 cd "$(dirname "$0")"
+scripts/deploy_guard.sh   # rule: ship only code that is committed AND merged into origin/main
 
 : "${WEB_S3_BUCKET:?set WEB_S3_BUCKET (the S3 bucket name)}"
 : "${WEB_CLOUDFRONT_ID:?set WEB_CLOUDFRONT_ID (the CloudFront distribution id)}"

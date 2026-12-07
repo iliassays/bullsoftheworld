@@ -21,3 +21,5 @@ operator controls, read `docs/research/institutional-investment-operating-model.
 portfolio-first: signal, evidence, target, constraint, execution, position, outcome, attribution.
 
 Preserve unrelated working-tree changes. Do not deploy or commit unless the user explicitly asks.
+
+Deploy only code that is committed AND merged into `origin/main`. The `deploy*.sh` scripts run `scripts/deploy_guard.sh` and stop otherwise; any manual scp/rsync/S3 upload must run it first and print `DEPLOY OK`. Never ship a scratch copy or an uncommitted working tree.

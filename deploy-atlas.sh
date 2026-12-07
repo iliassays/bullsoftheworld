@@ -2,6 +2,7 @@
 # Build and publish Bulls Atlas to its dedicated S3/CloudFront stack.
 set -euo pipefail
 cd "$(dirname "$0")"
+scripts/deploy_guard.sh   # rule: ship only code that is committed AND merged into origin/main
 
 : "${ATLAS_TENANT:?set ATLAS_TENANT to bullsofdhaka or bullsofwallst}"
 : "${ATLAS_S3_BUCKET:?set ATLAS_S3_BUCKET from the tenant stack SiteBucketName output}"
