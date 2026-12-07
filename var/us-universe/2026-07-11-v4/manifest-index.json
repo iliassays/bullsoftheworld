@@ -1,0 +1,183 @@
+{
+  "cohort_size": 100,
+  "cohorts": [
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-001.json",
+      "manifest_sha256": "597af6dc5bec8a97dc6c2a4b51f708e5ffab86e4d8d932e0c5aa0019800b89af"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-002.json",
+      "manifest_sha256": "033c8240e9e01869fe4ecc19979f93d85f0562d70e695f283536a50022358e8a"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-003.json",
+      "manifest_sha256": "000463944f0b8c3f15f99c7c690ee3cd1400244534463c68e4a5d3736266d43b"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-004.json",
+      "manifest_sha256": "dc02dfb35c1be573dbc9070e777722a0bf3166dd07cadd21341110caf39bc9c8"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-005.json",
+      "manifest_sha256": "193e3c1ab4139d03f3ca41849b5df07aecf57f647886628ce3ee1fb0eb2e9220"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-006.json",
+      "manifest_sha256": "6dc21b53fd31212bd62c55bed93ba695d3263a42c3cca3136c0e079f00e6ea08"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-007.json",
+      "manifest_sha256": "d402e490edfd58c1654b987dbc4a67b3f39055adc5e232321e9d47842c02a216"
+    },
+    {
+      "band": "mid_cap",
+      "count": 100,
+      "file": "mid-cap-2026-07-11-008.json",
+      "manifest_sha256": "7c588eaa2c89673505fbe3859479a3c5cbcbf8d4c0ed45a09b6d0a998b523be8"
+    },
+    {
+      "band": "mid_cap",
+      "count": 76,
+      "file": "mid-cap-2026-07-11-009.json",
+      "manifest_sha256": "d48f3b13b4126c97897324cdc3930d53e889e9296e8bdb692e39b7dd7fb7991b"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-001.json",
+      "manifest_sha256": "f0e4066b87de07a295ca89e8938f2b81a48ee510d59d003f46b3636975c6f78e"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-002.json",
+      "manifest_sha256": "c6531fdb9b2f95c66349d8c46e59874e7c17181ec7899812d0811928a469eeba"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-003.json",
+      "manifest_sha256": "d7373e9b6dd1626aab2e60ad1b4bf45b59e1e00ac769d01278a97a5a2cd7e93b"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-004.json",
+      "manifest_sha256": "b62a1578ba57e04cf59259335c1dc9e682172c3cbfff4f944f530e65043447f9"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-005.json",
+      "manifest_sha256": "dbe09d0b141c1ab3b2c1cd68f1ef9e2806d1e8ff72b154bc47fc89a24ff4b031"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-006.json",
+      "manifest_sha256": "6a096e8dc85f9c11a22b22295696e540fd94b37defbff471fcba5bfc534bf838"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-007.json",
+      "manifest_sha256": "bd3de3b6d61ae3617bc0f445d8b4986839f5cec1b971166bc5bd5c0510ae5230"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-008.json",
+      "manifest_sha256": "1dd536abe765fe927d4a81ee172b38bb040cc263c250b5ede0f4cac400f4741d"
+    },
+    {
+      "band": "small_cap",
+      "count": 100,
+      "file": "small-cap-2026-07-11-009.json",
+      "manifest_sha256": "e03627f9d4c26177c18443843a0ff3fbd1d20122c8d1221690a1f5b8428a2a39"
+    },
+    {
+      "band": "small_cap",
+      "count": 36,
+      "file": "small-cap-2026-07-11-010.json",
+      "manifest_sha256": "d4a27a4e01aba8fe913a5830735a235078d11ace8e09f73bd67f8eabc8643b1c"
+    },
+    {
+      "band": "micro_cap",
+      "count": 100,
+      "file": "micro-cap-2026-07-11-001.json",
+      "manifest_sha256": "704ce4967e293909744505c336c71dddd0edb3b8a27d61bb3192f85dbb77e9cb"
+    },
+    {
+      "band": "micro_cap",
+      "count": 100,
+      "file": "micro-cap-2026-07-11-002.json",
+      "manifest_sha256": "bc033d949d50a234d0928bb55f117790bafeea61159eb4e2773b206677849de6"
+    },
+    {
+      "band": "micro_cap",
+      "count": 100,
+      "file": "micro-cap-2026-07-11-003.json",
+      "manifest_sha256": "10f91186b55bcf38a0c0c8bc1950a6139570341db9933b866ccadc22f752e4bb"
+    },
+    {
+      "band": "micro_cap",
+      "count": 100,
+      "file": "micro-cap-2026-07-11-004.json",
+      "manifest_sha256": "7fc2766d46fcad53a36e4b0a18ea0b275070ebf8a210eddbd995c32b4a45e95d"
+    },
+    {
+      "band": "micro_cap",
+      "count": 100,
+      "file": "micro-cap-2026-07-11-005.json",
+      "manifest_sha256": "76255be9ce0b77222d6033006b1cb1a0ed87072cfb712b5820082b804c4d9dd1"
+    },
+    {
+      "band": "micro_cap",
+      "count": 55,
+      "file": "micro-cap-2026-07-11-006.json",
+      "manifest_sha256": "c8382bc63672432a89b5081a9fd6d05a0944b167876e4131877c1f683c06d3e5"
+    },
+    {
+      "band": "nano_cap",
+      "count": 100,
+      "file": "nano-cap-2026-07-11-001.json",
+      "manifest_sha256": "728ac7675368a92879dfd259907d053b20e42f1dfb31eae2d3fae21cf23a7aa7"
+    },
+    {
+      "band": "nano_cap",
+      "count": 91,
+      "file": "nano-cap-2026-07-11-002.json",
+      "manifest_sha256": "e0618019075bb65d0add159d1adf35434ef3b9b3f98086a18e428d25d09912ee"
+    },
+    {
+      "band": "ultra_nano_cap",
+      "count": 100,
+      "file": "ultra-nano-cap-2026-07-11-001.json",
+      "manifest_sha256": "be775cdd6907f8939012b58ad4675604c0ea9e1acb81d2e86ca03772d04b57d1"
+    },
+    {
+      "band": "ultra_nano_cap",
+      "count": 20,
+      "file": "ultra-nano-cap-2026-07-11-002.json",
+      "manifest_sha256": "1a93cf5bd5a810a20d114c582374c30fe802c74269324a705ae8639617da9d54"
+    }
+  ],
+  "discovery_snapshot_sha256": "58d0687a355abec0cef1b74108283577b193516525eb1ec23029345102e54d09",
+  "generated_at": "2026-07-11T18:35:45.035655+00:00",
+  "market": "US",
+  "schema_version": 1
+}

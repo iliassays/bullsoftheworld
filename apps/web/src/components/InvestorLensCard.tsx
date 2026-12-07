@@ -24,6 +24,20 @@ function verdictLabel(v: string, bn: boolean): string {
   return bn ? "মিশ্র" : "Mixed";
 }
 
+function checkStyle(status: string): string {
+  if (status === "pass") return "text-up bg-up/10 border-up/20";
+  if (status === "fail") return "text-down bg-down/10 border-down/20";
+  if (status === "watch") return "text-accent bg-accent/10 border-accent/20";
+  return "text-muted bg-card border-border";
+}
+
+function checkLabel(status: string, bn: boolean): string {
+  if (status === "pass") return bn ? "মেলে" : "Meets";
+  if (status === "fail") return bn ? "মেলে না" : "Misses";
+  if (status === "watch") return bn ? "যাচাই" : "Watch";
+  return bn ? "ডেটা নেই" : "No data";
+}
+
 export function InvestorLensCard({ code }: { code: string }) {
   const { lang } = useLang();
   const bn = lang === "bn";
@@ -91,13 +105,53 @@ export function InvestorLensCard({ code }: { code: string }) {
 
             <p className="mt-2 text-[13px] leading-snug">{l.summary}</p>
 
-            <ul className="mt-2 flex flex-col gap-1">
-              {l.points.map((p, i) => (
-                <li key={i} className="text-[12px] text-muted leading-snug">
-                  <span className="text-text">•</span> {p}
-                </li>
-              ))}
-            </ul>
+            {l.checks?.length ? (
+              <div className="mt-3 overflow-hidden rounded-xl border border-border bg-surface/40">
+                <div className="grid grid-cols-[1.1fr_0.9fr] gap-2 border-b border-border px-3 py-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                    {bn ? "লেন্স যা চায়" : "Expected"}
+                  </div>
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                    {bn ? "এই স্টকে আছে" : "This stock"}
+                  </div>
+                </div>
+                {l.checks.map((c) => (
+                  <div
+                    key={c.label}
+                    className="grid grid-cols-[1.1fr_0.9fr] gap-2 border-b border-border/70 px-3 py-2 last:border-b-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-text truncate">
+                        {c.label}
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] leading-snug text-muted">
+                        {c.expected}
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[12px] font-semibold text-text leading-snug">
+                        {c.actual}
+                      </div>
+                      <span
+                        className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${checkStyle(
+                          c.status,
+                        )}`}
+                      >
+                        {checkLabel(c.status, bn)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <ul className="mt-2 flex flex-col gap-1">
+                {l.points.map((p, i) => (
+                  <li key={i} className="text-[12px] text-muted leading-snug">
+                    <span className="text-text">•</span> {p}
+                  </li>
+                ))}
+              </ul>
+            )}
 
             <div className="mt-2 flex flex-wrap gap-1.5">
               {l.watch_next.map((w) => (

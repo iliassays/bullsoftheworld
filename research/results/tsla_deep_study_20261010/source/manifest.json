@@ -1,0 +1,16 @@
+{
+  "captured_at": "2026-10-10T16:14:54.940654+00:00",
+  "source": "Bulls Postgres",
+  "files": {
+    "intraday": {
+      "sha256": "1c716c371b973860519405caa214fc003184ee7c99c7027ca1afe9768a9b2ca1",
+      "rows": 59380,
+      "sql": "SELECT code, interval_start, session_date, interval_minutes,\n            open, high, low, close, COALESCE(volume_delta, volume) AS volume,\n            interval_vwap, source, data_quality, time_quality, known_at\n            FROM intraday_bars WHERE market='US' AND code IN ('TSLA','QQQ','SPY')\n            AND interval_minutes=5 AND session_date BETWEEN '2025-10-01' AND '2026-10-09'\n            ORDER BY code, interval_start"
+    },
+    "daily": {
+      "sha256": "9dab2fae0b21ec7a95bea3218d2998db4a8afa092554746000435051d5b0359f",
+      "rows": 1026,
+      "sql": "SELECT code, date, open, high, low, close, volume, adjusted_close\n            FROM daily_bars WHERE market='US' AND code IN ('TSLA','QQQ','SPY')\n            AND date BETWEEN '2025-06-01' AND '2026-10-09' ORDER BY code, date"
+    }
+  }
+}

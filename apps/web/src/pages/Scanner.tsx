@@ -523,12 +523,12 @@ function ScannerGuide() {
   const useSteps =
     lang === "bn"
       ? [
-          "প্রথমে সেটআপ বেছে নিন: আজকের activity, turnaround, value বা dividend.",
+          "প্রথমে সেটআপ বেছে নিন: আজকের activity, turnaround, value, dividend বা Investor Lens.",
           "যে শেয়ার দেখাবে, সেটি buy/sell signal নয়। সারি চাপুন এবং কেন এসেছে, ঝুঁকি, ADTV/order guide দেখুন।",
           "তারপর পুরো স্টক পেজে চার্ট, খবর, ফান্ডামেন্টাল, সাপোর্ট/রেজিস্ট্যান্স ও নিজের risk limit মিলিয়ে সিদ্ধান্ত নিন।",
         ]
       : [
-          "Start with the setup: today's activity, turnaround, value, or dividend.",
+          "Start with the setup: today's activity, turnaround, value, dividend, or Investor Lens.",
           "A match is not a buy/sell signal. Tap the row and check why it appeared, risk, ADTV and order guide.",
           "Then open the stock page to review chart, news, fundamentals, levels and your own risk limit.",
         ];
@@ -538,11 +538,13 @@ function ScannerGuide() {
           "Turnaround: ৫২-সপ্তাহের high থেকে অনেক নিচে, কিন্তু লাভজনক, P/E reasonable, liquid, এবং সাম্প্রতিক ৫ দিনের high ভাঙছে।",
           "Unusual Activity: নিজের স্বাভাবিক ভলিউম/টার্নওভারের তুলনায় আজ activity বেশি; thin/Z category বাদ দেওয়া হয়।",
           "Value + Dividend: খাতের তুলনায় valuation, profitability, cash dividend, positive EPS এবং liquidity একসাথে দেখা হয়।",
+          "Investor Lens: Quality, Value, Smart Money ও Risk-Controlled style অনুযায়ী আলাদা criteria পাস করা শেয়ার দেখায়।",
         ]
       : [
           "Turnaround: far below 52-week high, still profitable, reasonable P/E, liquid, and breaking the recent 5-day high.",
           "Unusual Activity: volume/turnover is high versus the stock's own normal pace; thin/Z-category names are filtered out.",
           "Value + Dividend: combines sector valuation, profitability, cash dividend, positive EPS and liquidity checks.",
+          "Investor Lens: shows stocks passing separate Quality, Value, Smart Money and Risk-Controlled criteria.",
         ];
   return (
     <section className="rounded-2xl border border-border bg-surface p-4">

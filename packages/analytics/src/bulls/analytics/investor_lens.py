@@ -10,6 +10,13 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 
+class InvestorLensCheck(BaseModel):
+    label: str
+    expected: str
+    actual: str
+    status: str  # pass | watch | fail | na
+
+
 class InvestorLens(BaseModel):
     key: str
     name: str
@@ -18,6 +25,7 @@ class InvestorLens(BaseModel):
     score: int | None
     summary: str
     points: list[str]
+    checks: list[InvestorLensCheck]
     watch_next: list[str]
 
 
@@ -67,6 +75,33 @@ def _fmt_tk_mn(v: float | None) -> str:
     if v >= 10:
         return f"৳{v / 10:.1f}cr"
     return f"৳{v:.1f}mn"
+
+
+def _check(label: str, expected: str, actual: str, status: str) -> InvestorLensCheck:
+    return InvestorLensCheck(label=label, expected=expected, actual=actual, status=status)
+
+
+def _status_numeric(
+    value: float | None,
+    *,
+    pass_if: bool | None = None,
+    watch_if: bool | None = None,
+) -> str:
+    if value is None:
+        return "na"
+    if pass_if:
+        return "pass"
+    if watch_if:
+        return "watch"
+    return "fail"
+
+
+def _status_bool(value: bool | None, *, warn_on_false: bool = True) -> str:
+    if value is None:
+        return "na"
+    if value:
+        return "pass"
+    return "watch" if warn_on_false else "fail"
 
 
 def _headline(lenses: list[InvestorLens], bn: bool) -> str:
@@ -130,6 +165,51 @@ def _graham(
         ]
         watch_next = ["Latest EPS", "Sector P/E", "Debt/loans", "Dividend sustainability"]
 
+    checks = [
+        _check(
+            "Sector value" if not bn else "খাতের তুলনা",
+            "P/E ≤ 0.80x sector" if not bn else "খাতের P/E-এর 0.80x বা কম",
+            _fmt_x(pe_vs_sector),
+            _status_numeric(
+                pe_vs_sector,
+                pass_if=pe_vs_sector is not None and pe_vs_sector <= 0.8,
+                watch_if=pe_vs_sector is not None and pe_vs_sector <= 1.0,
+            ),
+        ),
+        _check(
+            "P/E",
+            "Positive, preferably ≤ 12x" if not bn else "পজিটিভ, ideally 12x বা কম",
+            _fmt_x(pe_ratio),
+            _status_numeric(
+                pe_ratio,
+                pass_if=pe_ratio is not None and 0 < pe_ratio <= 12,
+                watch_if=pe_ratio is not None and 0 < pe_ratio <= 25,
+            ),
+        ),
+        _check(
+            "P/B",
+            "≤ 1.5x preferred; >3x stretched"
+            if not bn
+            else "1.5x বা কম ভালো; 3x-এর বেশি দামি",
+            _fmt_x(pb_ratio),
+            _status_numeric(
+                pb_ratio,
+                pass_if=pb_ratio is not None and pb_ratio <= 1.5,
+                watch_if=pb_ratio is not None and pb_ratio <= 3,
+            ),
+        ),
+        _check(
+            "ROE",
+            ">0%, ideally ≥10%" if not bn else "0%-এর বেশি, ideally 10%+",
+            _fmt_pct(roe),
+            _status_numeric(
+                roe,
+                pass_if=roe is not None and roe >= 10,
+                watch_if=roe is not None and roe > 0,
+            ),
+        ),
+    ]
+
     return InvestorLens(
         key="graham_value",
         name="Graham Value",
@@ -138,6 +218,7 @@ def _graham(
         score=s,
         summary=summary,
         points=points,
+        checks=checks,
         watch_next=watch_next,
     )
 
@@ -175,6 +256,45 @@ def _buffett(
         points = [f"ROE {_fmt_pct(roe)}", f"EPS growth {_fmt_pct(eps_growth_yoy)}", trend]
         watch_next = ["5-year EPS consistency", "Margins/loans", "Dividend history", "Business moat"]
 
+    checks = [
+        _check(
+            "ROE",
+            "≥15% good; ≥20% strong" if not bn else "15%+ ভালো; 20%+ শক্ত",
+            _fmt_pct(roe),
+            _status_numeric(
+                roe,
+                pass_if=roe is not None and roe >= 15,
+                watch_if=roe is not None and roe >= 10,
+            ),
+        ),
+        _check(
+            "EPS growth",
+            "≥0%, ideally ≥15%" if not bn else "0%+, ideally 15%+",
+            _fmt_pct(eps_growth_yoy),
+            _status_numeric(
+                eps_growth_yoy,
+                pass_if=eps_growth_yoy is not None and eps_growth_yoy >= 0,
+                watch_if=eps_growth_yoy is not None and eps_growth_yoy > -20,
+            ),
+        ),
+        _check(
+            "Long trend" if not bn else "দীর্ঘ ট্রেন্ড",
+            "Above 200DMA preferred" if not bn else "200DMA-এর উপরে থাকা ভালো",
+            trend,
+            _status_bool(above_sma_200),
+        ),
+        _check(
+            "Dividend" if not bn else "ডিভিডেন্ড",
+            "Optional bonus, not required" if not bn else "বোনাস পয়েন্ট, বাধ্যতামূলক নয়",
+            _fmt_pct(dividend_yield),
+            "na"
+            if dividend_yield is None
+            else "pass"
+            if dividend_yield > 0
+            else "watch",
+        ),
+    ]
+
     return InvestorLens(
         key="buffett_quality",
         name="Buffett/Munger Quality",
@@ -183,6 +303,7 @@ def _buffett(
         score=s,
         summary=summary,
         points=points,
+        checks=checks,
         watch_next=watch_next,
     )
 
@@ -230,6 +351,51 @@ def _technical(
         points = [trend, f"12m momentum {_fmt_pct(mom_12_1)} · RSI {_fmt_pct(rsi_14, '')}", f"Volume {_fmt_x(relative_volume)} normal"]
         watch_next = ["Support/resistance", "Volume persistence", "Whether RSI is overheated"]
 
+    checks = [
+        _check(
+            "50DMA trend" if not bn else "50DMA ট্রেন্ড",
+            "Price above 50DMA" if not bn else "দাম 50DMA-এর উপরে",
+            "Above" if above_sma_50 else "Below" if above_sma_50 is False else "Unknown",
+            _status_bool(above_sma_50),
+        ),
+        _check(
+            "200DMA trend" if not bn else "200DMA ট্রেন্ড",
+            "Price above 200DMA" if not bn else "দাম 200DMA-এর উপরে",
+            "Above" if above_sma_200 else "Below" if above_sma_200 is False else "Unknown",
+            _status_bool(above_sma_200),
+        ),
+        _check(
+            "12M momentum",
+            "Positive, ≥40% strong" if not bn else "পজিটিভ, 40%+ শক্ত",
+            _fmt_pct(mom_12_1),
+            _status_numeric(
+                mom_12_1,
+                pass_if=mom_12_1 is not None and mom_12_1 >= 40,
+                watch_if=mom_12_1 is not None and mom_12_1 > 0,
+            ),
+        ),
+        _check(
+            "RSI",
+            "45-70 healthy; >80 hot" if not bn else "45-70 healthy; 80+ গরম",
+            _fmt_pct(rsi_14, ""),
+            _status_numeric(
+                rsi_14,
+                pass_if=rsi_14 is not None and 45 <= rsi_14 <= 70,
+                watch_if=rsi_14 is not None and 30 <= rsi_14 <= 80,
+            ),
+        ),
+        _check(
+            "Volume" if not bn else "ভলিউম",
+            "≥1.5x normal confirms" if not bn else "স্বাভাবিকের 1.5x+ হলে confirmation",
+            f"{_fmt_x(relative_volume)} normal",
+            _status_numeric(
+                relative_volume,
+                pass_if=relative_volume is not None and relative_volume >= 1.5,
+                watch_if=relative_volume is not None and relative_volume >= 1.0,
+            ),
+        ),
+    ]
+
     return InvestorLens(
         key="technical_trader",
         name="Technical Trader",
@@ -238,6 +404,7 @@ def _technical(
         score=s,
         summary=summary,
         points=points,
+        checks=checks,
         watch_next=watch_next,
     )
 
@@ -280,6 +447,55 @@ def _smart_money(
         ]
         watch_next = ["Next shareholding disclosure", "CMF/OBV", "Volume building without price chase"]
 
+    total_delta = (institute_delta or 0) + (foreign_delta or 0)
+    total_status = (
+        "na"
+        if institute_delta is None and foreign_delta is None
+        else "pass"
+        if total_delta >= 2
+        else "watch"
+        if total_delta > 0
+        else "fail"
+    )
+    checks = [
+        _check(
+            "Institution change" if not bn else "প্রতিষ্ঠান পরিবর্তন",
+            "Stake change > 0 pp" if not bn else "stake change 0 pp-এর বেশি",
+            _fmt_pct(institute_delta, " pp"),
+            _status_numeric(
+                institute_delta,
+                pass_if=institute_delta is not None and institute_delta > 0,
+                watch_if=institute_delta is not None and institute_delta == 0,
+            ),
+        ),
+        _check(
+            "Foreign change" if not bn else "বিদেশি পরিবর্তন",
+            "Stake change > 0 pp" if not bn else "stake change 0 pp-এর বেশি",
+            _fmt_pct(foreign_delta, " pp"),
+            _status_numeric(
+                foreign_delta,
+                pass_if=foreign_delta is not None and foreign_delta > 0,
+                watch_if=foreign_delta is not None and foreign_delta == 0,
+            ),
+        ),
+        _check(
+            "Combined flow" if not bn else "মোট ফ্লো",
+            "+2 pp strong; >0 supportive" if not bn else "+2 pp শক্ত; 0-এর বেশি সহায়ক",
+            "—" if total_status == "na" else _fmt_pct(total_delta, " pp"),
+            total_status,
+        ),
+        _check(
+            "CMF",
+            ">0.10 accumulation" if not bn else "0.10-এর বেশি accumulation",
+            _fmt_pct(cmf_20, ""),
+            _status_numeric(
+                cmf_20,
+                pass_if=cmf_20 is not None and cmf_20 > 0.1,
+                watch_if=cmf_20 is not None and cmf_20 >= -0.1,
+            ),
+        ),
+    ]
+
     return InvestorLens(
         key="smart_money",
         name="Smart Money",
@@ -288,6 +504,7 @@ def _smart_money(
         score=s,
         summary=summary,
         points=points,
+        checks=checks,
         watch_next=watch_next,
     )
 
@@ -338,6 +555,55 @@ def _taleb_risk(
         ]
         watch_next = ["Bid-ask spread", "Order size", "Circuit/halt risk", "Your stop-loss"]
 
+    checks = [
+        _check(
+            "Category" if not bn else "ক্যাটাগরি",
+            "Avoid Z category" if not bn else "Z category এড়ানো ভালো",
+            category or "—",
+            "fail" if category == "Z" else "pass" if category else "na",
+        ),
+        _check(
+            "ADTV",
+            "≥৳10mn tradeable; ≥৳50mn deep"
+            if not bn
+            else "৳10mn+ লেনদেনযোগ্য; ৳50mn+ গভীর",
+            _fmt_tk_mn(adtv_mn),
+            _status_numeric(
+                adtv_mn,
+                pass_if=adtv_mn is not None and adtv_mn >= 10,
+                watch_if=adtv_mn is not None and adtv_mn >= 5,
+            ),
+        ),
+        _check(
+            "Order guide" if not bn else "অর্ডার গাইড",
+            "Keep own order near/below 5% ADTV"
+            if not bn
+            else "নিজের অর্ডার 5% ADTV-এর কাছাকাছি/নিচে রাখা ভালো",
+            _fmt_tk_mn(order_guide),
+            "na" if order_guide is None else "pass",
+        ),
+        _check(
+            "Volatility" if not bn else "ভোলাটিলিটি",
+            "<50% preferred; ≥80% fragile" if not bn else "50%-এর নিচে ভালো; 80%+ fragile",
+            _fmt_pct(volatility),
+            _status_numeric(
+                volatility,
+                pass_if=volatility is not None and volatility < 50,
+                watch_if=volatility is not None and volatility < 80,
+            ),
+        ),
+        _check(
+            "Free-float cap" if not bn else "ফ্রি-ফ্লোট ক্যাপ",
+            "≥৳100mn preferred" if not bn else "৳100mn+ ভালো",
+            _fmt_tk_mn(free_float_cap_mn),
+            _status_numeric(
+                free_float_cap_mn,
+                pass_if=free_float_cap_mn is not None and free_float_cap_mn >= 100,
+                watch_if=free_float_cap_mn is None,
+            ),
+        ),
+    ]
+
     return InvestorLens(
         key="taleb_risk",
         name="Taleb Risk",
@@ -346,6 +612,7 @@ def _taleb_risk(
         score=s,
         summary=summary,
         points=points,
+        checks=checks,
         watch_next=watch_next,
     )
 

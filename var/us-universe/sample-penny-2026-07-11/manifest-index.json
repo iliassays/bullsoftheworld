@@ -1,0 +1,33 @@
+{
+  "cohort_size": 100,
+  "cohorts": [
+    {
+      "band": "mid_cap",
+      "count": 35,
+      "file": "mid-cap-2026-07-11-001.json",
+      "manifest_sha256": "9f3efeb0834e27b77b8c3a901eb6b55bb52a28a0213b27bd88a92c433486649f"
+    },
+    {
+      "band": "small_cap",
+      "count": 35,
+      "file": "small-cap-2026-07-11-001.json",
+      "manifest_sha256": "f47a06555da8af260f11fb0aeaa369d579fbe318b1b7cc05c2c66642ba6f67a3"
+    },
+    {
+      "band": "micro_cap",
+      "count": 21,
+      "file": "micro-cap-2026-07-11-001.json",
+      "manifest_sha256": "621ced47cef7467c53b6ef98b963ad6007aaaa186003bcb80db50a2e852537ef"
+    },
+    {
+      "band": "nano_cap",
+      "count": 9,
+      "file": "nano-cap-2026-07-11-001.json",
+      "manifest_sha256": "8f7839c5f281fc123de591bfe82b632faf8a62f081dac00cd62e339acd1db411"
+    }
+  ],
+  "discovery_snapshot_sha256": "1faa81fdfc2bef752f9f48eeb2ef6a90c3df6a80a31ddd4b2dfc4fcbc26b3225",
+  "generated_at": "2026-07-11T18:20:15.632683+00:00",
+  "market": "US",
+  "schema_version": 1
+}

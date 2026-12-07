@@ -1,0 +1,68 @@
+{
+  "backfill_years": 10,
+  "description": "Generated private small cap cohort from discovery snapshot 1b7803b37133; not an index-membership or investment claim.",
+  "market": "US",
+  "name": "bullsofwallst-small_cap-2026-07-11-001",
+  "policy": {
+    "allowed_instrument_types": [
+      "common_stock"
+    ],
+    "max_market_cap_mn": 10000.0,
+    "max_staleness_days": 10,
+    "min_adjusted_close_ratio": 0.98,
+    "min_adtv_mn": 2.0,
+    "min_bars": 756,
+    "min_history_days": 900,
+    "min_market_cap_mn": 300.0,
+    "min_nonzero_volume_ratio": 0.95,
+    "min_price": 3.0,
+    "min_sec_facts": 12,
+    "min_sec_filings": 4,
+    "require_13f": false,
+    "require_analytics": true,
+    "require_cik_for": [
+      "common_stock"
+    ],
+    "sec_facts_required_for": [
+      "common_stock"
+    ],
+    "sec_filings_required_for": [
+      "common_stock"
+    ]
+  },
+  "schema_version": 1,
+  "symbols": [
+    "AGL",
+    "AESI",
+    "ABSI",
+    "AIP",
+    "ADNT",
+    "AAT",
+    "AGRO",
+    "AHCO",
+    "AEVA",
+    "ACVA",
+    "ADTN",
+    "ABX",
+    "ACEL",
+    "ABR",
+    "ABUS",
+    "AEBI",
+    "ACDC",
+    "ADAM",
+    "ACRS",
+    "AGNT",
+    "ACNB",
+    "AIOT",
+    "ACIC",
+    "AHRT",
+    "ABTC",
+    "ADUR",
+    "ABEO",
+    "AII",
+    "ACCO",
+    "ACHV",
+    "AIRS"
+  ],
+  "version": "2026-07-11.001"
+}

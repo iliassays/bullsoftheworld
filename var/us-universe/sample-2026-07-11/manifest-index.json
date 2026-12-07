@@ -1,0 +1,21 @@
+{
+  "cohort_size": 100,
+  "cohorts": [
+    {
+      "band": "mid_cap",
+      "count": 34,
+      "file": "mid-cap-2026-07-11-001.json",
+      "manifest_sha256": "6395fdc3737e209c47443d21b28b69b8da00071fafdcc431bc65e566ad02f79f"
+    },
+    {
+      "band": "small_cap",
+      "count": 31,
+      "file": "small-cap-2026-07-11-001.json",
+      "manifest_sha256": "c1903f0d12213a279cadca2f726020c269374f0e232c7ffb80bba47f6b5e0e06"
+    }
+  ],
+  "discovery_snapshot_sha256": "1b7803b371336cc0b8b2e12e52a5531c62073748e97e4a551c8eee1214e0acb5",
+  "generated_at": "2026-07-11T16:36:01.857321+00:00",
+  "market": "US",
+  "schema_version": 1
+}
