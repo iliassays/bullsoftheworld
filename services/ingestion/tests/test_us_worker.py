@@ -118,6 +118,54 @@ async def test_eod_revalidates_stale_marker_and_retries_only_missing_symbols(mon
     assert _chain_lock_key(day) not in redis.values
 
 
+@pytest.mark.asyncio
+async def test_supplemental_eod_recovery_updates_only_recovered_symbols(monkeypatch) -> None:
+    day = dt.date(2026, 7, 31)
+    missing_snapshots = iter([["RECOVERED", "STALE"], ["STALE"]])
+    computed: list[tuple[list[str], dt.date]] = []
+    quoted: list[list[str]] = []
+    summary_days: list[int] = []
+
+    async def fake_missing(_day: dt.date) -> list[str]:
+        return next(missing_snapshots)
+
+    async def fake_collect(market: str, *, days: int, codes) -> dict[str, int]:
+        assert market == "US"
+        assert days > 0
+        assert list(codes) == ["RECOVERED", "STALE"]
+        return {"bars_upserted": 1, "symbols": 2, "symbols_with_data": 1}
+
+    async def fake_compute(market: str, *, codes: list[str], as_of_date: dt.date) -> dict[str, int]:
+        assert market == "US"
+        computed.append((codes, as_of_date))
+        return {"computed": len(codes)}
+
+    async def fake_quotes(*, codes: list[str]) -> int:
+        quoted.append(codes)
+        return len(codes)
+
+    async def fake_summary(*, days: int) -> int:
+        summary_days.append(days)
+        return 2
+
+    monkeypatch.setattr(us_worker, "most_recent_due_session", lambda _now: day)
+    monkeypatch.setattr(us_worker, "_missing_ready_codes", fake_missing)
+    monkeypatch.setattr(us_worker, "collect", fake_collect)
+    monkeypatch.setattr(us_worker, "compute_all", fake_compute)
+    monkeypatch.setattr(us_worker, "publish_quotes", fake_quotes)
+    monkeypatch.setattr(us_worker, "publish_market_summary", fake_summary)
+    monkeypatch.setattr(us_worker, "_degrade_stale_ready_symbols", lambda _day: _async_value(["STALE"]))
+    monkeypatch.setattr(us_worker, "_coverage", lambda _day: _async_value((99, 98)))
+
+    result = await us_worker.recover_us_eod_missing_bars({})
+
+    assert "recovered=1" in result
+    assert "degraded=1" in result
+    assert computed == [(["RECOVERED"], day)]
+    assert quoted == [["RECOVERED"]]
+    assert summary_days == [2]
+
+
 async def _async_value(value):
     return value
 

@@ -13,6 +13,7 @@ import { PortfolioIntelligencePage } from "../features/autonomous-research/Portf
 import { ResearchMemoryPage } from "../features/autonomous-research/ResearchMemoryPage";
 import { InvestmentCommandPage } from "../features/investment-command/InvestmentCommandPage";
 import { SetupMonitorPage } from "../features/investment-command/SetupMonitorPage";
+import { TickerLabPage } from "../features/ticker-lab/TickerLabPage";
 import { useResearchAuth } from "./auth";
 
 export function ResearchApp() {
@@ -34,6 +35,7 @@ export function ResearchApp() {
         <Route path="/conditions" element={<ConditionScannerPage />} />
         <Route path="/setups" element={<SetupMonitorPage />} />
         <Route path="/hypotheses" element={<HypothesisLabPage />} />
+        <Route path="/ticker-lab" element={<TickerLabPage />} />
         <Route path="/operations" element={<LifecycleControlPage />} />
         <Route path="/lifecycle" element={<Navigate to="/operations" replace />} />
         <Route path="/portfolio" element={<PortfolioIntelligencePage />} />

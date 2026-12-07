@@ -36,6 +36,7 @@ STATUS_FINGERPRINT_KEY = "watchdog:bullsofwallst:sec:last_fingerprint"
 STATUS_HISTORY_KEY = "watchdog:bullsofwallst:sec:history"
 STATUS_RETENTION_SECONDS = 30 * 24 * 60 * 60
 STATUS_HISTORY_LIMIT = 200
+SEC_COMPANY_REFRESH_KEY = "ingestion:bullsofwallst:sec-company-refresh:active"
 SEC_MAX_AGE = dt.timedelta(hours=36)
 THIRTEEN_F_MAX_AGE = dt.timedelta(days=8)
 FINRA_MAX_AGE = dt.timedelta(days=4)
@@ -55,6 +56,8 @@ _EOD_CRON_GRACE = dt.timedelta(minutes=10)
 _EOD_RUNNING_MAX_AGE = dt.timedelta(hours=3)
 _EOD_RETRY_MAX_AGE = dt.timedelta(minutes=75)
 _EOD_RETRY_ALERT_ATTEMPT = 4
+_EOD_FINAL_RECOVERY_UTC = dt.time(13, 30)
+_EOD_FINAL_RECOVERY_GRACE = dt.timedelta(minutes=15)
 
 
 def _unit_active(unit: str) -> bool:
@@ -94,6 +97,7 @@ def _state_problems(
     states: Mapping[str, RegulatoryDataState],
     *,
     sec_target_symbols: int | None = None,
+    sec_refresh_in_progress: bool = False,
 ) -> list[str]:
     problems = []
     if ready_symbols <= 0:
@@ -105,7 +109,7 @@ def _state_problems(
     else:
         sec_targets = ready_symbols if sec_target_symbols is None else sec_target_symbols
         age = now - sec.last_success_at
-        if age > SEC_MAX_AGE:
+        if age > SEC_MAX_AGE and not sec_refresh_in_progress:
             problems.append(f"SEC EDGAR refresh is {age.total_seconds() / 3600:.1f} hours old")
         if sec_targets > 0 and sec.symbols_covered / sec_targets < 0.9:
             problems.append(
@@ -208,6 +212,19 @@ def _is_eod_problem(problem: str) -> bool:
     return problem.startswith(("US EOD ", "US analytics "))
 
 
+def _eod_final_recovery_deadline(due_session: dt.date) -> dt.datetime:
+    """Deadline for the next-day provider-lag verification run."""
+
+    return (
+        dt.datetime.combine(
+            due_session + dt.timedelta(days=1),
+            _EOD_FINAL_RECOVERY_UTC,
+            tzinfo=dt.UTC,
+        )
+        + _EOD_FINAL_RECOVERY_GRACE
+    )
+
+
 def _eod_recovery_action(
     raw_state,
     now: dt.datetime,
@@ -240,6 +257,8 @@ def _eod_recovery_action(
         and dt.timedelta(0) <= age <= _EOD_RETRY_MAX_AGE
     ):
         return f"US EOD recovery attempt {attempt} is awaiting the next hourly missing-symbol retry"
+    if status == "retry_pending" and now <= _eod_final_recovery_deadline(due_session):
+        return "US EOD recovery is awaiting the 13:30 UTC provider-lag verification run"
     return None
 
 
@@ -253,7 +272,11 @@ async def _api_ready(base_url: str) -> bool:
         return False
 
 
-async def _database_problems(now: dt.datetime) -> list[str]:
+async def _database_problems(
+    now: dt.datetime,
+    *,
+    sec_refresh_in_progress: bool = False,
+) -> list[str]:
     sec_target_symbols = await sec_target_symbol_count()
     sm = get_sessionmaker()
     async with sm() as session:
@@ -313,6 +336,7 @@ async def _database_problems(now: dt.datetime) -> list[str]:
             ready_symbols,
             states,
             sec_target_symbols=sec_target_symbols,
+            sec_refresh_in_progress=sec_refresh_in_progress,
         ),
         *_eod_state_problems(
             now,
@@ -436,13 +460,25 @@ async def main() -> int:
         actions.append(_restart_unit(EOD_WORKER_UNIT))
     if not await _api_ready(settings.wallst_api_public_url):
         problems.append(f"API readiness failed ({settings.wallst_api_public_url}/ready)")
+    redis = aioredis.from_url(settings.redis_url)
     try:
-        problems.extend(await _database_problems(now))
+        sec_refresh_in_progress = bool(await redis.get(SEC_COMPANY_REFRESH_KEY))
+    except Exception:
+        log.warning("SEC refresh marker unavailable; checking committed freshness", exc_info=True)
+        sec_refresh_in_progress = False
+    if sec_refresh_in_progress:
+        actions.append("SEC EDGAR refresh is in progress")
+    try:
+        problems.extend(
+            await _database_problems(
+                now,
+                sec_refresh_in_progress=sec_refresh_in_progress,
+            )
+        )
     except Exception:
         log.exception("regulatory-state check failed")
         problems.append("regulatory-state query failed")
 
-    redis = aioredis.from_url(settings.redis_url)
     should_email = False
     email_problems = list(problems)
     try:

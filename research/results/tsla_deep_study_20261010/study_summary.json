@@ -1,0 +1,39 @@
+{
+  "date_ranges": {
+    "discovery": [
+      "2025-10-06",
+      "2026-05-14",
+      153
+    ],
+    "validation": [
+      "2026-05-15",
+      "2026-07-29",
+      51
+    ],
+    "test": [
+      "2026-07-30",
+      "2026-10-08",
+      50
+    ],
+    "case_study": [
+      "2026-10-09",
+      "2026-10-09",
+      1
+    ]
+  },
+  "sessions": 255,
+  "complete_sessions": 236,
+  "valid_current_and_prior_sessions": 216,
+  "prior_rth": {
+    "pdh": 375.96,
+    "pdl": 368.03,
+    "pdc": 375.04
+  },
+  "oct09_opening": {
+    "open": 382.38,
+    "orh": 387.2,
+    "orl": 381.23,
+    "volume": 4754361,
+    "rvol_mean": 1.600738152361567
+  }
+}

@@ -6,7 +6,8 @@ import datetime as dt
 from collections import defaultdict
 from collections.abc import Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select, true
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from bulls.core.db import get_sessionmaker
@@ -23,39 +24,37 @@ def _as_of(date: dt.date) -> dt.datetime:
     return dt.datetime.combine(date, profile.close_time, tzinfo=profile.tz).astimezone(dt.UTC)
 
 
-async def publish_quotes(*, codes: Sequence[str] | None = None) -> int:
-    row_number = (
-        func.row_number()
-        .over(partition_by=DailyBar.code, order_by=DailyBar.date.desc())
-        .label("row_number")
-    )
-    ranked = select(
-        DailyBar.code,
-        DailyBar.date,
-        DailyBar.open,
-        DailyBar.high,
-        DailyBar.low,
-        DailyBar.close,
-        DailyBar.volume,
-        row_number,
-    ).where(DailyBar.market == MARKET)
+def latest_two_bars_query(codes: Sequence[str] | None = None):
+    """Latest two daily bars per code: one primary-key probe per code (market, code, date DESC LIMIT 2).
+
+    The previous row_number() window ranked all 17M daily_bars rows and hit the 30 s statement timeout
+    on most runs (26 failures 2026-11-27..30); this returns the same rows in well under a second.
+    """
     if codes is None:
-        ranked = ranked.where(
-            DailyBar.code.in_(
-                select(Symbol.code).where(
-                    Symbol.market == MARKET,
-                    Symbol.is_active.is_(True),
-                    Symbol.is_hidden.is_(False),
-                    Symbol.data_status == "ready",
-                )
-            )
-        )
+        universe = select(Symbol.code.label("code")).where(
+            Symbol.market == MARKET,
+            Symbol.is_active.is_(True),
+            Symbol.is_hidden.is_(False),
+            Symbol.data_status == "ready",
+        ).subquery("universe")
     else:
-        ranked = ranked.where(DailyBar.code.in_(codes))
-    ranked = ranked.subquery()
+        universe = select(
+            func.unnest(cast(list(dict.fromkeys(codes)), ARRAY(String))).label("code")
+        ).subquery("universe")
+    latest = (
+        select(DailyBar.date, DailyBar.open, DailyBar.high, DailyBar.low, DailyBar.close, DailyBar.volume)
+        .where(DailyBar.market == MARKET, DailyBar.code == universe.c.code)
+        .order_by(DailyBar.date.desc())
+        .limit(2)
+        .lateral("latest")
+    )
+    return select(
+        universe.c.code, latest.c.date, latest.c.open, latest.c.high, latest.c.low, latest.c.close, latest.c.volume
+    ).select_from(universe.join(latest, true()))
+async def publish_quotes(*, codes: Sequence[str] | None = None) -> int:
     sm = get_sessionmaker()
     async with sm() as session:
-        rows = (await session.execute(select(ranked).where(ranked.c.row_number <= 2))).all()
+        rows = (await session.execute(latest_two_bars_query(codes))).all()
         grouped: dict[str, list] = defaultdict(list)
         for row in rows:
             grouped[row.code].append(row)

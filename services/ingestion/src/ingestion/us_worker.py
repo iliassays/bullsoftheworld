@@ -1,8 +1,9 @@
-"""Dedicated US EOD scheduler.
+"""Dedicated US market-data scheduler.
 
-The US bootstrap provider is EOD-only, so this worker never fabricates intraday quotes. It uses a
-separate Redis queue and a coverage gate before publishing analytics. Reference-only symbols are
-onboarded explicitly by the backfill CLI; daily runs touch only retail-ready cohorts.
+The public bootstrap provider remains EOD-only. A separately configured read-only IBKR adapter
+writes provider-native five-minute RTH candles to the canonical intraday table. It uses a separate
+Redis queue and a coverage gate before publishing analytics. Reference-only symbols are onboarded
+explicitly by the backfill CLI; daily runs touch only retail-ready cohorts.
 
 Run in a UTC process:
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import os
 import logging
 import math
 import uuid
@@ -22,7 +24,7 @@ from typing import ClassVar
 
 from arq import cron
 from arq.connections import RedisSettings
-from sqlalchemy import exists, func, select
+from sqlalchemy import case, exists, func, or_, select, update
 
 from bulls.core.config import get_settings
 from bulls.core.db import bind_tenant_context, get_sessionmaker, verify_runtime_database_role
@@ -35,7 +37,7 @@ from ingestion.alerts import check_price_alerts
 from ingestion.analytics import compute_all
 from ingestion.buzz import snapshot_all
 from ingestion.finra_short import collect as collect_finra_short
-from ingestion.history import US_DAILY_LOOKBACK_DAYS, collect
+from ingestion.history import MAX_READY_STALENESS_DAYS, US_DAILY_LOOKBACK_DAYS, collect
 from ingestion.portfolio_snapshot import run as snapshot_portfolios
 from ingestion.research_universe_snapshot import materialize_research_universe
 from ingestion.restricted_research import refresh_restricted_market_data
@@ -48,7 +50,20 @@ from ingestion.signals.runner import (
     run_short_flow_agent,
 )
 from ingestion.squeeze_scan import run_squeeze_scan
-from ingestion.us_eod_snapshot import collect as publish_us_eod
+from ingestion.us_edge_tracking import backfill_edge_intraday, refresh_tracked_daily
+from ingestion.us_edge_tracking import process_requests as process_edge_tracking_requests
+from ingestion.us_eod_snapshot import (
+    collect as publish_us_eod,
+)
+from ingestion.us_eod_snapshot import (
+    publish_market_summary,
+    publish_quotes,
+)
+from ingestion.us_intraday import collect_live as collect_us_intraday
+from ingestion.us_intraday import provider_from_settings
+from ingestion.us_intraday_1m import collect_live_minutes, live_minute_venue, minute_universe
+from ingestion.us_intraday_5m_derived import derive_once as derive_us_intraday_5m_once
+from ingestion.us_minute_gap_repair import repair_smart_minutes, smart_scan_through
 from ingestion.us_options.pipeline import import_option_sentiment
 
 log = logging.getLogger(__name__)
@@ -68,13 +83,148 @@ return 0
 
 async def startup(ctx) -> None:
     await verify_runtime_database_role()
+    settings = get_settings()
+    if settings.us_intraday_enabled:
+        ctx["us_intraday_provider"] = provider_from_settings(settings)
+        if settings.us_intraday_1m_base_url.strip():
+            ctx["us_intraday_1m_provider"] = provider_from_settings(
+                settings.model_copy(update={"us_intraday_base_url": settings.us_intraday_1m_base_url}))
 
 
 async def shutdown(ctx) -> None:
+    for key in ("us_intraday_provider", "us_intraday_1m_provider"):
+        intraday_provider = ctx.get(key)
+        if intraday_provider is not None:
+            await intraday_provider.aclose()
     provider = get_provider(MARKET)
     close = getattr(provider, "aclose", None)
     if close is not None:
         await close()
+
+
+async def derive_us_intraday_5m(ctx) -> str:
+    """Build five-minute RTH candles from stored one-minute candles (US_INTRADAY_5M_MODE=derived)."""
+    if get_settings().us_intraday_5m_mode != "derived":
+        return "us_intraday_5m_derived=disabled"
+    now = dt.datetime.now(dt.UTC)
+    stats = await derive_us_intraday_5m_once(await minute_universe(now), now=now)
+    await _publish_bars_5m(ctx, stats, now, "settled")
+    return f"us_intraday_5m_derived {stats}"
+
+
+async def derive_us_intraday_5m_fast(ctx) -> str:
+    """Realtime pass: build five-minute candles ~4 s after each bucket ends and push `md:bars_5m`.
+
+    Uses the websocket's provisional one-minute rows (FINALIZE_GRACE 2 s). Measured 2026-11-29 over 10,595 bars:
+    the candles Edge stored ~90 s after the close already equal the final IBKR candles 98.9% of the time (price
+    difference > 0.1% on 0.1%), and those were built from the same provisional minutes, so building them now loses
+    nothing. The regular 80 s pass and the history confirmations still replace provisional buckets.
+    Off-switch: US_INTRADAY_5M_FAST_SETTLE_SECONDS=off."""
+    if get_settings().us_intraday_5m_mode != "derived":
+        return "us_intraday_5m_fast=disabled"
+    raw = os.getenv("US_INTRADAY_5M_FAST_SETTLE_SECONDS", "3").strip().lower()
+    if raw in {"off", "0", "false", ""}:
+        return "us_intraday_5m_fast=off"
+    now = dt.datetime.now(dt.UTC)
+    stats = await derive_us_intraday_5m_once(await minute_universe(now), now=now,
+                                             settle=dt.timedelta(seconds=float(raw)))
+    await _publish_bars_5m(ctx, stats, now, "fast")
+    return f"us_intraday_5m_fast {stats}"
+
+
+async def _publish_bars_5m(ctx, stats, now, kind: str) -> None:
+    """Wake Edge (setuphunter-observer) the moment new five-minute candles are stored. Never raises."""
+    redis = ctx.get("redis") if ctx else None
+    if redis is None or not stats.get("buckets"):
+        return
+    try:
+        await redis.publish("md:bars_5m", json.dumps({"at": now.isoformat(), "kind": kind, **stats}))
+    except Exception as exc:  # pragma: no cover - event delivery is best effort; Edge keeps a timed fallback
+        log.warning("md:bars_5m publish failed: %s", exc)
+
+
+async def pull_us_intraday_1m(ctx) -> str:
+    settings = get_settings()
+    provider = ctx.get("us_intraday_1m_provider") or ctx.get("us_intraday_provider")
+    if provider is None or not settings.us_intraday_1m_enabled:
+        return "us_intraday_1m=disabled"
+    now = dt.datetime.now(dt.UTC)
+    target = live_minute_venue(now)
+    if target and target[0] == "SMART" and settings.us_intraday_1m_gap_repair_enabled:
+        return "us_intraday_1m smart=gap_repair"
+    result = await collect_live_minutes(provider, now=now)
+    return (
+        f"us_intraday_1m attempted={result.symbols_attempted} succeeded={result.symbols_succeeded} "
+        f"rows={result.bars_written} errors={result.errors}"
+    )
+
+
+async def repair_us_intraday_1m(ctx) -> str:
+    """Fast queue tick in the existing worker. An empty queue sends no broker requests."""
+    settings = get_settings()
+    provider = ctx.get("us_intraday_1m_provider") or ctx.get("us_intraday_provider")
+    if provider is None or not (
+        settings.us_intraday_1m_enabled and settings.us_intraday_1m_gap_repair_enabled
+    ):
+        return "us_intraday_1m gap_repair=disabled"
+    now = dt.datetime.now(dt.UTC)
+    target = live_minute_venue(now)
+    if not target or target[0] != "SMART":
+        return "us_intraday_1m gap_repair=outside_smart_window"
+
+    day = target[1]
+    redis = ctx["redis"]
+    key = "ingestion:bullsofwallst:us-minute-gap-repair"
+    token = uuid.uuid4().hex
+    if not await redis.set(key, token, ex=120, nx=True):
+        return "us_intraday_1m gap_repair=busy"
+    try:
+        progress_key = f"{key}:scanned:{day.isoformat()}"
+        saved = await redis.get(progress_key)
+        scanned_through = dt.datetime.fromisoformat(saved.decode()) if saved else None
+        through = smart_scan_through(now, day)
+        discover = scanned_through is None or through > scanned_through
+        async with asyncio.timeout(105):
+            codes = ()
+            if discover:
+                cached = ctx.get("us_minute_gap_repair_universe")
+                if cached is None or now >= cached[0]:
+                    cached = (now + dt.timedelta(minutes=10), await minute_universe(now))
+                    ctx["us_minute_gap_repair_universe"] = cached
+                codes = cached[1]
+            result = await repair_smart_minutes(
+                provider,
+                now=now,
+                day=day,
+                codes=codes,
+                scanned_through=scanned_through,
+                rebuild_derived=settings.us_intraday_5m_mode == "derived",
+            )
+        if discover:
+            await redis.set(progress_key, through.isoformat(), ex=172800)
+    finally:
+        await _release_chain_lock(redis, key, token)
+    return (
+        f"us_intraday_1m gap_repair attempted={result.symbols_attempted} "
+        f"rows={result.bars_written} errors={result.errors}"
+    )
+
+
+async def pull_us_intraday(ctx) -> str:
+    """Collect completed five-minute RTH bars; all off-session invocations are no-ops."""
+    provider = ctx.get("us_intraday_provider")
+    if get_settings().us_intraday_5m_mode == "derived":
+        # Five-minute candles are built from one-minute rows (derive_us_intraday_5m): no IBKR request here.
+        return "us_intraday=derived_from_1m"
+    if provider is None:
+        return "us_intraday=disabled"
+    result = await collect_us_intraday(provider, now=dt.datetime.now(dt.UTC))
+    if result.errors:
+        log.warning("us_intraday_partial result=%s", result)
+    return (
+        f"us_intraday attempted={result.symbols_attempted} "
+        f"succeeded={result.symbols_succeeded} bars={result.bars_written} errors={result.errors}"
+    )
 
 
 def _completion_key(session_date: dt.date) -> str:
@@ -166,6 +316,95 @@ async def _missing_ready_codes(session_date: dt.date) -> list[str]:
                 .order_by(Symbol.code)
             )
         )
+
+
+async def _degrade_stale_ready_symbols(session_date: dt.date) -> list[str]:
+    """Keep unservable symbols for audit, but remove them from the research-ready cohort."""
+
+    cutoff = session_date - dt.timedelta(days=MAX_READY_STALENESS_DAYS)
+    sm = get_sessionmaker()
+    async with sm() as session:
+        await bind_tenant_context(session, TENANT_ID)
+        stale_codes = list(
+            await session.scalars(
+                select(Symbol.code)
+                .where(
+                    Symbol.market == MARKET,
+                    Symbol.is_active.is_(True),
+                    Symbol.is_hidden.is_(False),
+                    Symbol.data_status == "ready",
+                    or_(
+                        Symbol.data_last_date.is_(None),
+                        Symbol.data_last_date < cutoff,
+                    ),
+                )
+                .order_by(Symbol.code)
+            )
+        )
+        if not stale_codes:
+            return []
+        now = dt.datetime.now(dt.UTC)
+        await session.execute(
+            update(Symbol)
+            .where(Symbol.market == MARKET, Symbol.code.in_(stale_codes))
+            .values(
+                data_status="degraded",
+                research_status=case(
+                    (Symbol.research_status.in_(("ready", "partial")), "degraded"),
+                    else_=Symbol.research_status,
+                ),
+                research_status_updated_at=now,
+            )
+        )
+        await session.commit()
+    return stale_codes
+
+
+async def recover_us_eod_missing_bars(ctx) -> str:
+    """Fill delayed provider bars after the coverage-gated EOD run has completed."""
+
+    del ctx
+    session_date = most_recent_due_session(dt.datetime.now(dt.UTC))
+    missing_before = await _missing_ready_codes(session_date)
+    bars = {"bars_upserted": 0, "symbols": 0, "symbols_with_data": 0}
+    recovered_codes: list[str] = []
+    if missing_before:
+        bars = await collect(
+            MARKET,
+            days=US_DAILY_LOOKBACK_DAYS,
+            codes=missing_before,
+        )
+        missing_after = set(await _missing_ready_codes(session_date))
+        recovered_codes = sorted(set(missing_before) - missing_after)
+        if recovered_codes:
+            await compute_all(
+                MARKET,
+                codes=recovered_codes,
+                as_of_date=session_date,
+            )
+            await publish_quotes(codes=recovered_codes)
+
+    degraded_codes = await _degrade_stale_ready_symbols(session_date)
+    if recovered_codes or degraded_codes:
+        # Recompute the two most recent sessions so benchmark changes retain their prior close.
+        await publish_market_summary(days=2)
+    ready, covered = await _coverage(session_date)
+    log.info(
+        "us_eod_supplemental_complete session=%s requested=%s recovered=%s degraded=%s "
+        "coverage=%s/%s bars=%s",
+        session_date,
+        len(missing_before),
+        len(recovered_codes),
+        len(degraded_codes),
+        covered,
+        ready,
+        bars["bars_upserted"],
+    )
+    return (
+        f"session={session_date} requested={len(missing_before)} "
+        f"recovered={len(recovered_codes)} degraded={len(degraded_codes)} "
+        f"coverage={covered}/{ready} bars={bars['bars_upserted']}"
+    )
 
 
 def _decode_run_state(raw) -> dict:
@@ -597,6 +836,7 @@ class WorkerSettings:
     on_shutdown: ClassVar = shutdown
     functions: ClassVar = [
         run_us_eod_chain,
+        recover_us_eod_missing_bars,
         refresh_us_security_master,
         refresh_research_universe,
         pull_finra_short_volume,
@@ -605,8 +845,55 @@ class WorkerSettings:
         pull_finra_short_interest,
         refresh_restricted_research,
         import_us_option_sentiment,
+        pull_us_intraday,
+        pull_us_intraday_1m,
+        repair_us_intraday_1m,
+        derive_us_intraday_5m,
+        derive_us_intraday_5m_fast,
+        process_edge_tracking_requests,
+        backfill_edge_intraday,
+        refresh_tracked_daily,
     ]
     cron_jobs: ClassVar = [
+        # Edge discovery persists its demand in Bulls; the US worker owns all bar collection.
+        cron(process_edge_tracking_requests, second={0, 10, 20, 30, 40, 50}, run_at_startup=True),
+        cron(refresh_tracked_daily, hour=22, minute=15, run_at_startup=False),
+        # Five-minute cadence, five seconds after close. The job itself is calendar
+        # gated and makes no provider calls outside RTH, except the final close bar's ten-minute
+        # finalization grace window. `outsideRth=false` is invariant at the provider boundary.
+        cron(
+            pull_us_intraday,
+            minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
+            second=5,
+            microsecond=0,
+            run_at_startup=False,
+        ),
+        # Realtime pass: five-minute candles ~4 s (retry at 15 s) after each bucket ends, pushed on md:bars_5m.
+        cron(
+            derive_us_intraday_5m_fast,
+            minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
+            second={4, 15},
+            microsecond=0,
+            run_at_startup=False,
+        ),
+        # Five-minute RTH candles built from one-minute rows, 80 s after each bucket ends.
+        cron(
+            derive_us_intraday_5m,
+            minute={1, 6, 11, 16, 21, 26, 31, 36, 41, 46, 51, 56},
+            second=20,
+            microsecond=0,
+            run_at_startup=False,
+        ),
+        # One-minute all-hours candles every five minutes (offset from the 5-minute job). The job
+        # itself is calendar gated: SMART 04:00-20:10 ET on trading days, OVERNIGHT Sun-Thu nights.
+        cron(
+            pull_us_intraday_1m,
+            minute={2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52, 57},
+            second=35,
+            microsecond=0,
+            run_at_startup=False,
+        ),
+        cron(repair_us_intraday_1m, second={10, 25, 40, 55}, microsecond=0),
         # First attempt 22:45 UTC = 17:45 ET winter / 18:45 ET summer — inside the 1-3h
         # post-close window users actually check, and safely past the provider's 90-minute
         # publication delay in both DST states (the due-time gate skips it if not ready yet).
@@ -620,6 +907,9 @@ class WorkerSettings:
             minute=30,
             run_at_startup=True,
         ),
+        # The coverage gate protects publication; this bounded pass fills delayed bars afterward
+        # and degrades only symbols that have exceeded the established ten-day staleness policy.
+        cron(recover_us_eod_missing_bars, hour=13, minute=35, run_at_startup=False),
         cron(refresh_us_security_master, weekday="sun", hour=12, minute=0),
         # The full US universe is intentionally outside the EOD chain. 06:15 UTC follows the last
         # overnight recovery attempt; 14:15 verifies after the 13:30 safety run. Existing snapshots

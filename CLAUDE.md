@@ -45,6 +45,11 @@ follow, tag stocks with cashtags (`$GP`), set sentiment (bull/bear), and watch m
     Read `docs/research/atlas-investment-mandate.md` before changing Atlas strategies, paper books,
     execution assumptions or promotion gates, and read
     `docs/research/institutional-investment-operating-model.md` before changing its product loop.
+12. **Design contract.** Read the root `DESIGN.md` before changing any public portal, Atlas, admin,
+    or shared visual component. It follows Google's DESIGN.md format and is normative for visual
+    tokens, financial color semantics, responsive density, bilingual typography, evidence
+    storytelling, and accessibility. Runtime tokens remain in each app's CSS and must change in the
+    same commit when this contract changes.
 
 ## Engineering execution discipline
 

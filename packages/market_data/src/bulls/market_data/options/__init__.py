@@ -15,12 +15,18 @@ from bulls.market_data.options.chain import (
     OptionContract,
     analyze_option_chain,
 )
+from bulls.market_data.options.strategies import (
+    IncomeOptionCandidate,
+    screen_cash_secured_puts,
+    screen_covered_calls,
+)
 
 __all__ = [
     "CBOE_OPTION_SENTIMENT_COLUMNS",
     "CBOE_OPTION_SENTIMENT_SCHEMA_VERSION",
     "CboeOptionSentimentFile",
     "CboeOptionSentimentRecord",
+    "IncomeOptionCandidate",
     "OptionChainAnalysis",
     "OptionChainMetrics",
     "OptionChainProvider",
@@ -28,4 +34,6 @@ __all__ = [
     "OptionContract",
     "analyze_option_chain",
     "parse_cboe_option_sentiment",
+    "screen_cash_secured_puts",
+    "screen_covered_calls",
 ]

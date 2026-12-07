@@ -34,3 +34,8 @@ var/
 
 # admin cockpit build output (built fresh by deploy-cockpit.sh)
 apps/admin/dist/
+
+# raw vendor market data pulled for research runs (not redistributable; results are kept)
+research/results/*/source/
+# local agent backup copies
+.codex-backups/

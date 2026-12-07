@@ -1,0 +1,52 @@
+{
+  "created_at": "2026-10-10T19:11:13.219790+00:00",
+  "version": "tsla_context_v1",
+  "contexts": [
+    "unconditional",
+    "rsi_oversold",
+    "rsi_moderate",
+    "rsi_overbought",
+    "rsi_cooldown",
+    "rsi_recovery",
+    "trend_pullback",
+    "trend_rsi_reset",
+    "trend_reset_qqq",
+    "vwap_reversal",
+    "vwap_extended_fade",
+    "burst_follow",
+    "burst_fade",
+    "opening_reversal",
+    "gap_follow",
+    "gap_fade",
+    "daily_trend",
+    "daily_countertrend",
+    "prior_range_reclaim",
+    "prior_extreme_reclaim",
+    "qqq_aligned",
+    "relative_strength",
+    "relative_weakness_fade",
+    "range_low_rebound"
+  ],
+  "windows": [
+    "morning",
+    "midday",
+    "afternoon"
+  ],
+  "exits": [
+    "timed_30m",
+    "timed_60m"
+  ],
+  "daily_rules": [
+    "rsi_extreme_reclaim",
+    "rsi_trend_reset",
+    "ema9_pullback",
+    "ema21_pullback",
+    "strong_day_follow",
+    "strong_day_fade",
+    "prior_extreme_breakout",
+    "prior_extreme_reclaim"
+  ],
+  "number_of_variants": 336,
+  "rule": "fixed 30-minute clock; 1.5 completed ATR stop; next open; same costs/splits as first-stage study",
+  "selection": "intraday discovery>=30 events/18 days, validation>=12 events/8 days; daily discovery>=10 events, validation>=5; both positive after 20bps, one per context/direction and at most 6; all failures retained"
+}

@@ -8,8 +8,11 @@ from typing import ClassVar
 
 from arq import cron
 from arq.connections import RedisSettings
+from sqlalchemy import select
 
 from bulls.core.config import get_settings
+from bulls.core.db import get_sessionmaker
+from bulls.core.models import RegulatoryDataState
 from ingestion.edgar_events import collect_day as collect_edgar_day
 from ingestion.restricted_research import restricted_research_codes
 from ingestion.sec import collect as refresh_sec_evidence
@@ -19,28 +22,58 @@ from ingestion.us_options.storage import object_store
 
 log = logging.getLogger(__name__)
 TENANT_ID = "bullsofwallst"
+SEC_COMPANY_REFRESH_KEY = "ingestion:bullsofwallst:sec-company-refresh:active"
+_SEC_COMPANY_REFRESH_TTL_S = 3 * 60 * 60
+THIRTEEN_F_MAX_AGE = dt.timedelta(days=8)
+
+
+def _sec_13f_recovery_due(
+    last_success_at: dt.datetime | None,
+    now: dt.datetime,
+) -> bool:
+    """Return whether the weekly 13F job needs one bounded recovery attempt."""
+
+    if last_success_at is None:
+        return True
+    if last_success_at.tzinfo is None:
+        last_success_at = last_success_at.replace(tzinfo=dt.UTC)
+    return now - last_success_at > THIRTEEN_F_MAX_AGE
 
 
 async def refresh_sec_company_data(ctx) -> str:
-    stats = await refresh_sec_evidence()
+    redis = ctx.get("redis") if ctx else None
+    if redis is not None:
+        try:
+            await redis.set(SEC_COMPANY_REFRESH_KEY, "1", ex=_SEC_COMPANY_REFRESH_TTL_S)
+        except Exception:
+            # This is only an alerting marker; an unavailable Redis must not interrupt SEC data.
+            log.warning("could not mark SEC company refresh as active", exc_info=True)
     try:
-        restricted_codes = await restricted_research_codes()
-        restricted = (
-            await refresh_sec_evidence(codes=restricted_codes)
-            if restricted_codes
-            else {"symbols": 0}
+        stats = await refresh_sec_evidence()
+        try:
+            restricted_codes = await restricted_research_codes()
+            restricted = (
+                await refresh_sec_evidence(codes=restricted_codes)
+                if restricted_codes
+                else {"symbols": 0}
+            )
+        except Exception as error:
+            log.warning("restricted SEC refresh failed; public agents will continue", exc_info=True)
+            restricted = {"failed": type(error).__name__}
+        notes = await run_sec_filing_agents(tenant_id=TENANT_ID)
+        log.info(
+            "sec_company_data_complete stats=%s restricted=%s notes=%s",
+            stats,
+            restricted,
+            notes,
         )
-    except Exception as error:
-        log.warning("restricted SEC refresh failed; public agents will continue", exc_info=True)
-        restricted = {"failed": type(error).__name__}
-    notes = await run_sec_filing_agents(tenant_id=TENANT_ID)
-    log.info(
-        "sec_company_data_complete stats=%s restricted=%s notes=%s",
-        stats,
-        restricted,
-        notes,
-    )
-    return f"sec={stats} restricted={restricted} notes={notes}"
+        return f"sec={stats} restricted={restricted} notes={notes}"
+    finally:
+        if redis is not None:
+            try:
+                await redis.delete(SEC_COMPANY_REFRESH_KEY)
+            except Exception:
+                log.warning("could not clear SEC company refresh marker", exc_info=True)
 
 
 async def refresh_sec_institutional_data(ctx) -> str:
@@ -48,6 +81,24 @@ async def refresh_sec_institutional_data(ctx) -> str:
     notes = await run_us_institutional_agent(tenant_id=TENANT_ID)
     log.info("sec_13f_complete stats=%s notes=%s", stats, notes)
     return f"sec_13f={stats} notes={notes}"
+
+
+async def recover_stale_sec_institutional_data(ctx) -> str:
+    """Retry the official 13F refresh only after a failed or missing weekly run."""
+
+    now = dt.datetime.now(dt.UTC)
+    sm = get_sessionmaker()
+    async with sm() as session:
+        last_success_at = await session.scalar(
+            select(RegulatoryDataState.last_success_at).where(
+                RegulatoryDataState.market == "US",
+                RegulatoryDataState.source == "sec_13f",
+            )
+        )
+    if not _sec_13f_recovery_due(last_success_at, now):
+        return "skipped: SEC 13F data is current"
+    log.warning("SEC 13F data is stale; starting one daily recovery attempt")
+    return await refresh_sec_institutional_data(ctx)
 
 
 async def collect_edgar_filing_events(ctx) -> str:
@@ -79,6 +130,7 @@ class WorkerSettings:
     functions: ClassVar = [
         refresh_sec_company_data,
         refresh_sec_institutional_data,
+        recover_stale_sec_institutional_data,
         collect_edgar_filing_events,
         evaluate_stored_regulatory_agents,
     ]
@@ -89,6 +141,9 @@ class WorkerSettings:
         # After EDGAR's dissemination day closes (22:00 ET); idempotent gap-filler.
         cron(collect_edgar_filing_events, hour=3, minute=30, run_at_startup=False),
         cron(refresh_sec_institutional_data, weekday="sun", hour=10, minute=0),
+        # A failed weekly download must not leave the dataset stale until the following Sunday.
+        # The function itself skips this daily slot whenever the committed state is fresh.
+        cron(recover_stale_sec_institutional_data, hour=10, minute=30, run_at_startup=False),
         # Startup only evaluates already-committed rows; dedupe makes this safe and inexpensive.
         cron(
             evaluate_stored_regulatory_agents,

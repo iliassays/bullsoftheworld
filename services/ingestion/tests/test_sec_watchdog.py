@@ -181,6 +181,34 @@ def test_regulatory_state_reports_staleness_depth_coverage_and_failures() -> Non
     assert any("4/8 quarters" in problem for problem in problems)
 
 
+def test_sec_staleness_is_suppressed_only_while_a_refresh_is_marked_active() -> None:
+    now = dt.datetime(2026, 7, 10, 6, 30, tzinfo=dt.UTC)
+    states = {
+        "sec_edgar": _state("sec_edgar", now - dt.timedelta(hours=48), covered=60),
+        "sec_13f": _state(
+            "sec_13f",
+            now,
+            covered=60,
+            details={"history_quarters_loaded": 8},
+        ),
+        "finra_short_volume": _state(
+            "finra_short_volume",
+            now,
+            covered=60,
+            as_of_date=dt.date(2026, 7, 9),
+        ),
+    }
+
+    problems = _state_problems(  # type: ignore[arg-type]
+        now,
+        60,
+        states,
+        sec_refresh_in_progress=True,
+    )
+
+    assert not any("SEC EDGAR refresh is" in problem for problem in problems)
+
+
 def test_finra_state_reports_symbol_mapping_coverage_regression() -> None:
     now = dt.datetime(2026, 7, 10, tzinfo=dt.UTC)
     states = {
@@ -276,7 +304,7 @@ def test_eod_recovery_is_active_while_a_fresh_attempt_is_running() -> None:
 
 def test_eod_recovery_stops_suppressing_alerts_after_bounded_retries() -> None:
     due = dt.date(2026, 7, 31)
-    now = dt.datetime(2026, 8, 1, 2, 0, tzinfo=dt.UTC)
+    now = dt.datetime(2026, 8, 1, 14, 0, tzinfo=dt.UTC)
     state = {
         "session_date": due.isoformat(),
         "status": "retry_pending",
@@ -286,6 +314,22 @@ def test_eod_recovery_stops_suppressing_alerts_after_bounded_retries() -> None:
     }
 
     assert _eod_recovery_action(json.dumps(state), now, due) is None
+
+
+def test_eod_recovery_waits_for_the_final_provider_lag_verification() -> None:
+    due = dt.date(2026, 7, 31)
+    now = dt.datetime(2026, 8, 1, 6, 40, tzinfo=dt.UTC)
+    state = {
+        "session_date": due.isoformat(),
+        "status": "retry_pending",
+        "stage": "coverage_gate",
+        "attempt": 8,
+        "updated_at": (now - dt.timedelta(hours=1)).isoformat(),
+    }
+
+    assert _eod_recovery_action(json.dumps(state), now, due) == (
+        "US EOD recovery is awaiting the 13:30 UTC provider-lag verification run"
+    )
 
 
 @pytest.mark.asyncio

@@ -147,6 +147,84 @@ class DossierPricePointOut(ApiModel):
     benchmark_close: float | None = None
 
 
+class TickerLabBarOut(ApiModel):
+    timestamp: dt.datetime
+    session_date: dt.date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int = Field(ge=0)
+    rsi_14: float | None
+    volume_ratio: float | None
+
+
+class TickerLabEventOut(ApiModel):
+    id: str
+    direction: Literal["long", "short"]
+    split: Literal["discovery", "validation", "holdout"]
+    impulse_start_at: dt.datetime
+    impulse_end_at: dt.datetime
+    pullback_end_at: dt.datetime
+    confirmation_at: dt.datetime
+    entry_at: dt.datetime
+    exit_at: dt.datetime | None
+    impulse_pct: float
+    impulse_atr_multiple: float
+    directional_efficiency: float
+    impulse_volume_ratio: float | None
+    pullback_volume_ratio: float | None
+    retracement_pct: float
+    rsi_impulse: float | None
+    rsi_entry: float | None
+    rsi_reset: bool
+    entry_price: float
+    invalidation_price: float
+    target_price: float
+    risk_per_share: float
+    outcome: Literal["target", "invalidation", "time_exit", "ambiguous", "unresolved"]
+    exit_price: float | None
+    return_pct: float | None
+    return_r: float | None
+    maximum_favorable_pct: float | None
+    maximum_adverse_pct: float | None
+
+
+class TickerLabSpecOut(ApiModel):
+    version: str
+    impulse_bars: int
+    minimum_impulse_pct: float
+    minimum_impulse_atr: float
+    minimum_impulse_volume_ratio: float
+    retracement_range_pct: list[float]
+    maximum_pullback_bars: int
+    maximum_confirmation_bars: int
+    outcome_bars: int
+    target_r_multiple: float
+
+
+class TickerLabOut(ApiModel):
+    tenant_id: str
+    market: Literal["US"]
+    workspace_id: uuid.UUID
+    ticker: str
+    company: str
+    generated_at: dt.datetime
+    data_start: dt.date
+    data_end: dt.date
+    latest_known_at: dt.datetime
+    session_count: int
+    bar_count: int
+    focus_date: dt.date
+    chart_dates: list[dt.date]
+    bars: list[TickerLabBarOut]
+    events: list[TickerLabEventOut]
+    specification: TickerLabSpecOut
+    source_counts: dict[str, int]
+    quality_counts: dict[str, int]
+    methodology: str
+
+
 class DossierOverlayPointOut(ApiModel):
     date: dt.date
     value: float
