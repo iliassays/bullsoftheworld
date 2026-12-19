@@ -114,7 +114,10 @@ async def minute_universe(now: dt.datetime) -> tuple[str, ...]:
     """One-minute symbols. Always includes every five-minute symbol (US_INTRADAY_SYMBOLS + Edge-tracked),
     because five-minute candles are built from these one-minute rows."""
     from ingestion.us_edge_tracking import tracked_codes
-    from ingestion.us_intraday import configured_symbols
+    from ingestion.us_intraday import configured_symbols, fixed_symbols
+
+    if fixed_symbols():
+        return fixed_symbols()
 
     return tuple(dict.fromkeys((*configured_minute_symbols(), *configured_symbols(), *await tracked_codes(),
                                 *await onboarded_minute_symbols(now))))
@@ -124,6 +127,9 @@ async def write_minute_bars(session, bars: list[IntradayBar], *, known_at: dt.da
     if not bars:
         return 0
     market, code = bars[0].market, bars[0].code
+    from ingestion.us_intraday import fixed_symbols
+    if market == "US" and fixed_symbols() and code not in fixed_symbols():
+        return 0
     if any(bar.market != market or bar.code != code or bar.interval_minutes != 1 for bar in bars):
         raise ValueError("one minute snapshot must contain exactly one market/symbol of 1-minute bars")
     ordered = sorted(bars, key=lambda bar: bar.interval_start)
@@ -173,13 +179,14 @@ async def write_minute_bars(session, bars: list[IntradayBar], *, known_at: dt.da
                 "known_at": excluded.known_at, "updated_at": func.now(),
             },
             # Re-fetching an unchanged candle must not move its receipt timestamps.
-            where=or_(
+            where=(StoredIntradayBar.known_at <= excluded.known_at) & or_(
                 StoredIntradayBar.open.is_distinct_from(excluded.open),
                 StoredIntradayBar.high.is_distinct_from(excluded.high),
                 StoredIntradayBar.low.is_distinct_from(excluded.low),
                 StoredIntradayBar.close.is_distinct_from(excluded.close),
                 StoredIntradayBar.volume.is_distinct_from(excluded.volume),
                 StoredIntradayBar.source.is_distinct_from(excluded.source),
+                StoredIntradayBar.data_quality.is_distinct_from(excluded.data_quality),
             ),
         )
         await session.execute(statement)
@@ -233,6 +240,10 @@ async def backfill_minutes(
     """Resumable one-minute backfill, newest session first. Already-stored sessions are skipped,
     so a stopped run continues where it left off. Returns counts for the operator log."""
     code = code.strip().upper()
+    from ingestion.us_intraday import fixed_symbols
+    if fixed_symbols() and code not in fixed_symbols():
+        raise ValueError(f"{code} is outside the configured intraday universe")
+    overnight = overnight and code not in ("SPX", "VIX")
     local_today = now.astimezone(ET).date()
     # Only completed sessions: today is left to the live job.
     sessions = trading_sessions(local_today - dt.timedelta(days=days), local_today - dt.timedelta(days=1))
@@ -349,6 +360,8 @@ async def collect_live_minutes(provider: IbkrUsIntradayProvider, *, now: dt.date
         return MinuteResult()
     venue, session_date = target
     symbols = await minute_universe(now)
+    if venue == "OVERNIGHT":
+        symbols = tuple(code for code in symbols if code not in ("SPX", "VIX"))
     if venue == "SMART":
         # Real-time minutes come from the websocket stream; history only confirms, in rotation,
         # so the shared IBKR history budget is not exceeded.

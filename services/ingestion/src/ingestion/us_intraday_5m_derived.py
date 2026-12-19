@@ -129,6 +129,7 @@ async def _derive(session, session_date, now, settled_before, *conditions) -> li
                 StoredIntradayBar.session_date == session_date,
                 StoredIntradayBar.interval_minutes == 1,
                 StoredIntradayBar.known_at <= now,
+                StoredIntradayBar.data_quality != "counter_regression",
                 *conditions,
             )
         )

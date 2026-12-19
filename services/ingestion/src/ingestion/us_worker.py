@@ -199,6 +199,7 @@ async def repair_us_intraday_1m(ctx) -> str:
                 codes=codes,
                 scanned_through=scanned_through,
                 rebuild_derived=settings.us_intraday_5m_mode == "derived",
+                redis=redis,
             )
         if discover:
             await redis.set(progress_key, through.isoformat(), ex=172800)

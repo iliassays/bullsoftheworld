@@ -34,8 +34,15 @@ class IngestionResult:
     errors: int = 0
 
 
+def fixed_symbols() -> tuple[str, ...]:
+    """Optional operator-owned allowlist for all intraday ingestion lanes."""
+    import os
+    return tuple(dict.fromkeys(code.strip().upper() for code in
+                               os.getenv("US_INTRADAY_FIXED_SYMBOLS", "").split(",") if code.strip()))
+
+
 def configured_symbols(settings: Settings | None = None) -> tuple[str, ...]:
-    values = (settings or get_settings()).us_intraday_symbol_list
+    values = fixed_symbols() or (settings or get_settings()).us_intraday_symbol_list
     if not values:
         raise ValueError("US intraday universe cannot be empty")
     return tuple(values)
@@ -84,6 +91,8 @@ async def write_intraday_bars(session, bars: list[IntradayBar], *, known_at: dt.
         return 0
     market = bars[0].market
     code = bars[0].code
+    if market == "US" and fixed_symbols() and code not in fixed_symbols():
+        return 0
     if any(bar.market != market or bar.code != code for bar in bars):
         raise ValueError("one intraday snapshot must contain exactly one market/symbol")
     ordered = sorted(bars, key=lambda bar: bar.interval_start)
@@ -199,7 +208,7 @@ async def collect_live(provider: IbkrUsIntradayProvider, *, now: dt.datetime) ->
         return IngestionResult()
     from ingestion.us_edge_tracking import tracked_codes
 
-    symbols = tuple(dict.fromkeys((*await tracked_codes(), *configured_symbols())))
+    symbols = fixed_symbols() or tuple(dict.fromkeys((*await tracked_codes(), *configured_symbols())))
     _, session_close = window
     complete_before = min(completed_boundary(now), session_close)
     sm = get_sessionmaker()
@@ -253,6 +262,8 @@ async def backfill_symbol(
     now: dt.datetime,
 ) -> int:
     """Backfill newest-first and resume from the oldest durable candle."""
+    if fixed_symbols() and code not in fixed_symbols():
+        return 0
     earliest = await earliest_stored_interval(code)
     cursor = earliest - dt.timedelta(minutes=5) if earliest else now
     if earliest is not None and earliest.astimezone(ET).date() <= start_date:

@@ -141,8 +141,9 @@ def test_stream_builder_minutes_and_volume():
     t = dt.datetime(2026, 11, 27, 14, 30, 5, tzinfo=dt.UTC)
     assert b.on_tick("QQQ", _f(100, 1000, "RpB"), t) == []
     assert b.on_tick("QQQ", _f(101, 1100), t + dt.timedelta(seconds=20)) == []
-    # first minute has no volume baseline -> not emitted; it sets the baseline
-    assert b.on_tick("QQQ", _f(102, 1150), t + dt.timedelta(seconds=60)) == []
+    # First minute is visible with unknown volume.
+    first, = b.on_tick("QQQ", _f(102, 1150), t + dt.timedelta(seconds=60))
+    assert first.close == 101 and not first.volume_known
     b.on_tick("QQQ", _f(99, 1200), t + dt.timedelta(seconds=70))
     b.on_tick("QQQ", _f(None, 1300), t + dt.timedelta(seconds=80))      # volume at unchanged price
     done = b.roll_all(t + dt.timedelta(seconds=122))
@@ -164,7 +165,8 @@ def test_stream_builder_ignores_non_realtime_and_volume_resets():
     b.on_tick("NVDA", _f(10, 500, "R"), t + dt.timedelta(minutes=3))
     b.on_tick("NVDA", _f(11, 600), t + dt.timedelta(minutes=4))
     b.on_tick("NVDA", _f(11, 100), t + dt.timedelta(minutes=4, seconds=5))  # day volume went backwards
-    assert b.roll_all(t + dt.timedelta(minutes=6)) == []                     # delta unknowable -> skipped
+    reset, = b.roll_all(t + dt.timedelta(minutes=6))
+    assert reset.close == 11 and not reset.volume_known and reset.volume == 0
 
 
 def test_rotation_covers_every_symbol_once_per_cycle_set():
@@ -206,3 +208,27 @@ def test_five_minute_window():
     assert w is not None and w[0] == _et(2026, 11, 27, 10, 0).astimezone(dt.UTC)
     assert window(_et(2026, 11, 26, 11, 0)) is None                    # Thanksgiving
     assert window(_et(2026, 11, 27, 18, 0)) is None                    # long after the close
+
+
+def test_reconnect_baseline_preserves_price_and_recovers():
+    from ingestion.us_intraday_1m_stream import MinuteBuilder
+
+    b = MinuteBuilder()
+    t = dt.datetime(2026, 12, 18, 14, 30, 5, tzinfo=dt.UTC)
+    b.on_tick("SPY", _f(100, 1000, "R"), t)
+    first, = b.on_tick("SPY", _f(101, 1100), t + dt.timedelta(minutes=1))
+    assert not first.volume_known
+    b.invalidate_baselines()
+    b.on_tick("SPY", _f(102, 1200, "R"), t + dt.timedelta(minutes=1, seconds=10))
+    second, = b.on_tick("SPY", _f(103, 1400), t + dt.timedelta(minutes=2))
+    assert (second.open, second.close, second.volume_known) == (101, 102, False)
+    third, = b.roll_all(t + dt.timedelta(minutes=3))
+    assert third.volume_known and third.volume == 200
+
+
+def test_fixed_universe_does_not_read_previous_onboarded_symbols(monkeypatch):
+    import asyncio
+    from ingestion.us_intraday_1m import minute_universe
+
+    monkeypatch.setenv("US_INTRADAY_FIXED_SYMBOLS", "SPY,QQQ,SPX,VIX")
+    assert asyncio.run(minute_universe(dt.datetime.now(dt.UTC))) == ("SPY", "QQQ", "SPX", "VIX")

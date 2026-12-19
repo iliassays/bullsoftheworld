@@ -12,6 +12,7 @@ from sqlalchemy import text
 from bulls.core.db import get_sessionmaker
 from bulls.market_data.calendar import market_close_on
 from bulls.market_data.providers.us_ibkr import IbkrUsIntradayProvider
+from ingestion.us_intraday import fixed_symbols
 from ingestion.us_intraday_1m import ET, MinuteResult, smart_request_end, write_minute_bars
 from ingestion.us_intraday_5m_derived import RTH_START, derive_for_repaired_minutes
 
@@ -41,6 +42,7 @@ _DISCOVER = text("""
             SELECT b.interval_start FROM intraday_bars b
             WHERE b.market = 'US' AND b.session_date = :day AND b.interval_minutes = 1
               AND b.code = codes.code AND b.interval_start >= :start AND b.interval_start < :through
+              AND b.data_quality <> 'counter_regression'
             OFFSET 0
         ) AS bars
     )
@@ -60,6 +62,7 @@ _CLEAR_FILLED = text("""
         SELECT 1 FROM intraday_bars b
         WHERE b.market = 'US' AND b.session_date = :day AND b.interval_minutes = 1
           AND b.code = g.code AND b.interval_start = g.interval_start
+          AND b.data_quality <> 'counter_regression'
         OFFSET 0
     )
 """)
@@ -68,6 +71,7 @@ _DUE = text("""
     SELECT code, session_date, array_agg(interval_start ORDER BY interval_start) AS starts
     FROM us_minute_gaps
     WHERE next_attempt_at <= :now AND session_date >= :earliest
+      AND (NOT :fixed OR code = ANY(CAST(:allowed AS text[])))
     GROUP BY code, session_date
     ORDER BY bool_or(
         session_date = :day AND interval_start >= :priority_start AND interval_start < :rth_close
@@ -88,6 +92,7 @@ _PENDING = text("""
         SELECT 1 FROM intraday_bars b
         WHERE b.market = 'US' AND b.session_date = :day AND b.interval_minutes = 1
           AND b.code = :code AND b.interval_start = g.interval_start
+          AND b.data_quality <> 'counter_regression'
     )
 """)
 
@@ -180,6 +185,7 @@ async def repair_smart_minutes(
     codes: tuple[str, ...],
     scanned_through: dt.datetime | None = None,
     rebuild_derived: bool = False,
+    redis=None,
 ) -> MinuteResult:
     """Called by the single scheduled repair job under its distributed lock."""
     sm = get_sessionmaker()
@@ -207,6 +213,8 @@ async def repair_smart_minutes(
                     "rth_start": rth_start,
                     "rth_close": rth_close,
                     "limit": MAX_REQUESTS,
+                    "fixed": bool(fixed_symbols()),
+                    "allowed": list(fixed_symbols()),
                 },
             )
         ).all()
@@ -297,6 +305,22 @@ async def repair_smart_minutes(
                     },
                 )
             await session.commit()
+        if matched and redis is not None:
+            # Wake the consumers only after the repaired bars and derived buckets committed.
+            import asyncio
+            import json
+            try:
+                for stamp in sorted(matched_starts):
+                    await asyncio.wait_for(redis.publish("md:bars_1m", json.dumps({
+                        "at": received_at.timestamp(), "minute_start": stamp.isoformat(),
+                        "symbols": [code], "source": "ibkr_gap_repair",
+                    })), timeout=0.5)
+                if rebuild_derived:
+                    await asyncio.wait_for(redis.publish("md:bars_5m", json.dumps({
+                        "at": received_at.isoformat(), "kind": "repair", "symbols": [code],
+                    })), timeout=0.5)
+            except Exception:
+                log.warning("gap repair notification failed; timed readers will retry", exc_info=True)
         stats.succeeded += error is None
         if error is not None and type(error).__name__ == "IBKRRequestDeferred":
             break

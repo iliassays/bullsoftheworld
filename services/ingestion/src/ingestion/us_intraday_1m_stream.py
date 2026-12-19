@@ -29,7 +29,7 @@ import os
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from bulls.core.db import get_sessionmaker
@@ -74,6 +74,8 @@ class MinuteState:
     last_cum: float | None = None       # latest day volume seen
     last_price: float | None = None     # IBKR resends field 31 only when the price changes
     realtime: bool = False
+    baseline_minute: dt.datetime | None = None
+    last_tick_at: dt.datetime | None = None
 
 
 @dataclass
@@ -86,6 +88,7 @@ class FinishedMinute:
     close: float
     volume: int
     ticks: int
+    volume_known: bool = True
 
 
 @dataclass
@@ -96,13 +99,22 @@ class MinuteBuilder:
 
     def on_tick(self, code: str, fields: dict, at: dt.datetime) -> list[FinishedMinute]:
         state = self.states.setdefault(code, MinuteState())
+        if state.last_tick_at is not None and at < state.last_tick_at:
+            return []
+        state.last_tick_at = at
         availability = fields.get("6509")
         if availability is not None:
             state.realtime = is_realtime(availability)
         done = self.roll(code, at)
         if not state.realtime:
+            state.cum_at_start = None
+            state.baseline_minute = None
+            state.last_cum = None
+            state.last_price = None
             return done
         minute = at.astimezone(dt.UTC).replace(second=0, microsecond=0)
+        if state.minute != minute and state.baseline_minute != minute:
+            state.cum_at_start = None
         cum = _float(fields.get("7762"))
         if cum is not None:
             if state.last_cum is not None and cum < state.last_cum:
@@ -134,14 +146,26 @@ class MinuteBuilder:
         if state.minute >= current:
             return []
         out: list[FinishedMinute] = []
-        if state.cum_at_start is not None and state.last_cum is not None and state.open is not None:
+        if state.open is not None:
+            volume_known = code in ("SPX", "VIX") or (state.cum_at_start is not None and state.last_cum is not None)
+            volume = max(0, round(state.last_cum - state.cum_at_start)) if volume_known and code not in ("SPX", "VIX") else 0
             out.append(FinishedMinute(code, state.minute, state.open, state.high, state.low, state.close,
-                                      max(0, round(state.last_cum - state.cum_at_start)), state.ticks))
+                                      volume, state.ticks, volume_known))
         # The next minute's volume starts from the day volume at this boundary.
         state.cum_at_start = state.last_cum
+        state.baseline_minute = state.minute + dt.timedelta(minutes=1)
         state.minute = state.open = state.high = state.low = state.close = None
         state.ticks = 0
         return out
+
+    def invalidate_baselines(self) -> None:
+        """A socket reconnect invalidates any cumulative-volume baseline."""
+        for state in self.states.values():
+            state.cum_at_start = None
+            state.baseline_minute = None
+            state.last_cum = None
+            state.last_price = None
+            state.realtime = False
 
     def roll_all(self, now: dt.datetime) -> list[FinishedMinute]:
         out: list[FinishedMinute] = []
@@ -150,9 +174,36 @@ class MinuteBuilder:
         return out
 
 
+BARS_1M_CHANNEL = "md:bars_1m"   # BullStreetAI wake-up (market_data.bar_events.BARS_1M); payload: minute_start, symbols
+
+
+def bars_1m_events(bars: list[FinishedMinute], source: str = STREAM_SOURCE) -> list[dict]:
+    """One wake-up per minute with the codes just written, shaped like BullStreetAI's bar_events.publish_bars_1m."""
+    by_minute: dict[str, set[str]] = {}
+    for b in bars:
+        by_minute.setdefault(b.minute.isoformat(), set()).add(b.code)
+    return [{"minute_start": m, "symbols": sorted(codes), "source": source} for m, codes in sorted(by_minute.items())]
+
+
+async def announce_bars_1m(redis, bars: list[FinishedMinute]) -> int:
+    """Best effort: a failed publish never stops the stream (readers keep their timed fallback)."""
+    if redis is None or not bars:
+        return 0
+    import time
+    sent = 0
+    for event in bars_1m_events(bars):
+        try:
+            await asyncio.wait_for(redis.publish(BARS_1M_CHANNEL, json.dumps({"at": time.time(), **event})), timeout=0.5)
+            sent += 1
+        except Exception as exc:  # pragma: no cover
+            log.warning("md:bars_1m publish failed: %s", type(exc).__name__)
+            break
+    return sent
+
+
 def _records(bars: list[FinishedMinute]) -> list[dict]:
     return [{"code": b.code, "interval_start": b.minute.isoformat(), "open": b.open, "high": b.high,
-             "low": b.low, "close": b.close, "volume": b.volume, "ticks": b.ticks} for b in bars]
+             "low": b.low, "close": b.close, "volume": b.volume, "volume_known": b.volume_known, "ticks": b.ticks} for b in bars]
 
 
 async def write_provisional(bars: list[FinishedMinute], *, known_at: dt.datetime) -> int:
@@ -181,18 +232,29 @@ async def _upsert_provisional(session, bars: list[FinishedMinute], *, snapshot_i
         "volume": b.volume, "volume_delta": None, "trades_delta": None, "turnover_delta_mn": None,
         "interval_vwap": None, "cumulative_volume": None, "cumulative_trades": None,
         "cumulative_turnover_mn": None, "session_vwap": None, "observation_count": max(1, b.ticks),
-        "data_quality": "provisional", "time_quality": "source_timestamp", "source": STREAM_SOURCE,
+        "data_quality": "provisional" if b.volume_known else "counter_regression", "time_quality": "source_timestamp", "source": STREAM_SOURCE,
         "last_source_snapshot_id": snapshot_id, "known_at": known_at,
     } for b in bars]
     excluded = pg_insert(StoredIntradayBar).excluded
     statement = pg_insert(StoredIntradayBar).values(rows).on_conflict_do_update(
         index_elements=["market", "code", "session_date", "interval_minutes", "interval_start"],
         set_={"open": excluded.open, "high": excluded.high, "low": excluded.low, "close": excluded.close,
-              "volume": excluded.volume, "observation_count": excluded.observation_count,
+              "volume": excluded.volume, "data_quality": excluded.data_quality, "observation_count": excluded.observation_count,
               "last_source_snapshot_id": excluded.last_source_snapshot_id,
               "known_at": excluded.known_at, "updated_at": func.now()},
         # Never replace a confirmed (provider_native) candle with a streamed one.
-        where=StoredIntradayBar.data_quality == "provisional",
+        where=(
+            (StoredIntradayBar.data_quality == "counter_regression")
+            | ((StoredIntradayBar.data_quality == "provisional") & (excluded.data_quality == "provisional"))
+        ) & (StoredIntradayBar.known_at < excluded.known_at) & or_(
+            StoredIntradayBar.open.is_distinct_from(excluded.open),
+            StoredIntradayBar.high.is_distinct_from(excluded.high),
+            StoredIntradayBar.low.is_distinct_from(excluded.low),
+            StoredIntradayBar.close.is_distinct_from(excluded.close),
+            StoredIntradayBar.volume.is_distinct_from(excluded.volume),
+            StoredIntradayBar.data_quality.is_distinct_from(excluded.data_quality),
+            StoredIntradayBar.observation_count.is_distinct_from(excluded.observation_count),
+        ),
     )
     await session.execute(statement)
 
@@ -224,7 +286,7 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
     from brokers.ibkr.ib_api import REST
     from market_data.ibkr_cp_stream import CPMarketDataStream
 
-    from ingestion.us_intraday import provider_from_settings
+    from ingestion.us_intraday import provider_from_settings, fixed_symbols
     from ingestion.us_intraday_1m import minute_universe, patient
 
     gateway = os.getenv("US_INTRADAY_STREAM_GATEWAY", "https://127.0.0.1:5002").rstrip("/")
@@ -234,7 +296,13 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
     pending: list[FinishedMinute] = []
     codes_by_conid: dict[str, str] = {}
 
+    generation = 0
+
     def on_tick(tick) -> None:
+        nonlocal generation
+        if stream.connection_generation != generation:
+            builder.invalidate_baselines()
+            generation = stream.connection_generation
         code = codes_by_conid.get(str(tick.conid))
         if code:
             pending.extend(builder.on_tick(code, tick.raw, dt.datetime.now(dt.UTC)))
@@ -280,6 +348,9 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
             lane_codes.discard(code)
 
     async def sync_lane(now: dt.datetime) -> None:
+        if fixed_symbols():
+            await drop_lane(lane_codes)
+            return
         if lane_redis is None:
             return
         try:
@@ -333,7 +404,7 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
                 if lane_codes:
                     await drop_lane(lane_codes)
                 if running:
-                    pending.extend(builder.roll_all(now + dt.timedelta(minutes=1)))
+                    pending.extend(builder.roll_all(now))
                     await stream.stop()
                     running = False
                     builder = MinuteBuilder()
@@ -349,6 +420,12 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
             if now >= next_universe:
                 wanted = await minute_universe(now)
                 base_codes = set(wanted)
+                if fixed_symbols():
+                    for conid, code in list(codes_by_conid.items()):
+                        if code not in base_codes:
+                            await stream.unsubscribe(conid)
+                            codes_by_conid.pop(conid, None)
+                            builder.states.pop(code, None)
                 lane_codes -= base_codes  # promoted into the base universe: no longer lane-owned
                 cached = load_conid_cache()
                 for code in sorted(wanted, key=lambda c: c not in cached):   # cached first: no IBKR call
@@ -372,14 +449,21 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
             now = dt.datetime.now(dt.UTC)
             pending.extend(builder.roll_all(now))
             batch, pending[:] = list(pending), []
-            n = await write_provisional(batch, known_at=now)
+            try:
+                n = await write_provisional(batch, known_at=now)
+            except Exception:
+                pending[:0] = batch
+                log.exception("minute candle write failed; retaining uncommitted batch")
+                await asyncio.sleep(2)
+                continue
             written += n
+            if n:
+                await announce_bars_1m(lane_redis, batch)
             log.info("us_intraday_1m_stream minute=%s rows=%s total=%s",
                      (now - dt.timedelta(minutes=1)).astimezone(ET).strftime("%H:%M"), n, written)
             # IBKR can expire the data subscriptions while the socket remains connected.
             if clock() - stream_started_at >= 9 * 60:
-                await stream.stop()
-                stream.start()
+                await stream.renew_subscriptions()
                 stream_started_at = clock()
                 log.info("us_intraday_1m_stream renewed websocket subscriptions")
     finally:

@@ -114,6 +114,9 @@ async def collect_missing_daily(provider, code: str, *, now: dt.datetime, period
 
 
 async def collect_recent_intraday(provider, code: str, *, now: dt.datetime) -> int:
+    from ingestion.us_intraday import fixed_symbols
+    if fixed_symbols() and code not in fixed_symbols():
+        return 0
     bars = await provider.get_intraday_bars(
         code, period="1w", complete_before=completed_boundary(now)
     )
@@ -149,6 +152,11 @@ async def process_requests(ctx) -> str:
     processed = 0
     for raw in due:
         code = raw.decode() if isinstance(raw, bytes) else str(raw)
+        from ingestion.us_intraday import fixed_symbols
+        if fixed_symbols() and code not in fixed_symbols():
+            await redis.hset(ERRORS_KEY, code, "Outside the configured Bullseye intraday universe.")
+            await redis.zrem(REQUESTS_KEY, raw)
+            continue
         try:
             await register_code(code, provider, now=now)
             has_daily, has_intraday = await _coverage(code)
