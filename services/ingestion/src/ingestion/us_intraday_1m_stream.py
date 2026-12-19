@@ -76,6 +76,7 @@ class MinuteState:
     realtime: bool = False
     baseline_minute: dt.datetime | None = None
     last_tick_at: dt.datetime | None = None
+    last_closed_minute: dt.datetime | None = None
 
 
 @dataclass
@@ -99,7 +100,9 @@ class MinuteBuilder:
 
     def on_tick(self, code: str, fields: dict, at: dt.datetime) -> list[FinishedMinute]:
         state = self.states.setdefault(code, MinuteState())
-        if state.last_tick_at is not None and at < state.last_tick_at:
+        minute = at.astimezone(dt.UTC).replace(second=0, microsecond=0)
+        if ((state.last_tick_at is not None and at < state.last_tick_at)
+                or (state.last_closed_minute is not None and minute <= state.last_closed_minute)):
             return []
         state.last_tick_at = at
         availability = fields.get("6509")
@@ -112,7 +115,6 @@ class MinuteBuilder:
             state.last_cum = None
             state.last_price = None
             return done
-        minute = at.astimezone(dt.UTC).replace(second=0, microsecond=0)
         if state.minute != minute and state.baseline_minute != minute:
             state.cum_at_start = None
         cum = _float(fields.get("7762"))
@@ -154,6 +156,7 @@ class MinuteBuilder:
         # The next minute's volume starts from the day volume at this boundary.
         state.cum_at_start = state.last_cum
         state.baseline_minute = state.minute + dt.timedelta(minutes=1)
+        state.last_closed_minute = state.minute
         state.minute = state.open = state.high = state.low = state.close = None
         state.ticks = 0
         return out
@@ -305,7 +308,21 @@ async def run() -> None:  # pragma: no cover - exercised against the live gatewa
             generation = stream.connection_generation
         code = codes_by_conid.get(str(tick.conid))
         if code:
-            pending.extend(builder.on_tick(code, tick.raw, dt.datetime.now(dt.UTC)))
+            received = dt.datetime.now(dt.UTC)
+            observed = received
+            if tick.updated_ms is not None:
+                try:
+                    candidate = dt.datetime.fromtimestamp(tick.updated_ms / 1000, tz=dt.UTC)
+                    # Gateway may resend an old cached image at a subscription renewal.
+                    # Never move it into the current minute or consume a future timestamp.
+                    if candidate > received + dt.timedelta(seconds=2):
+                        return
+                    observed = min(candidate, received)
+                    if received - observed > dt.timedelta(seconds=60):
+                        return
+                except (ValueError, OverflowError, OSError):
+                    return
+            pending.extend(builder.on_tick(code, tick.raw, observed))
 
     last_session = {"value": ""}
     def session_provider() -> str:

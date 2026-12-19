@@ -232,3 +232,15 @@ def test_fixed_universe_does_not_read_previous_onboarded_symbols(monkeypatch):
 
     monkeypatch.setenv("US_INTRADAY_FIXED_SYMBOLS", "SPY,QQQ,SPX,VIX")
     assert asyncio.run(minute_universe(dt.datetime.now(dt.UTC))) == ("SPY", "QQQ", "SPX", "VIX")
+
+
+def test_late_tick_cannot_reopen_finalized_minute():
+    from ingestion.us_intraday_1m_stream import MinuteBuilder
+
+    b = MinuteBuilder()
+    t = dt.datetime(2026, 12, 18, 14, 30, 5, tzinfo=dt.UTC)
+    b.on_tick("SPY", _f(100, 1000, "R"), t)
+    first, = b.roll_all(t + dt.timedelta(minutes=1))
+    assert first.close == 100
+    assert b.on_tick("SPY", _f(99, 900), t + dt.timedelta(seconds=15)) == []
+    assert b.roll_all(t + dt.timedelta(minutes=2)) == []
